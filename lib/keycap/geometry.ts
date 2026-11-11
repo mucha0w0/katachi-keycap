@@ -70,6 +70,20 @@ function taperedBody(
   return bin.add(api.Manifold.hull([bottom, top]));
 }
 
+function straightPlate(
+  api: ManifoldToplevel,
+  bin: Bin,
+  width: number,
+  depth: number,
+  radius: number,
+  z0: number,
+  z1: number,
+): Manifold {
+  const height = Math.max(0.15, z1 - z0);
+  const profile = bin.add(roundedRect(api, width, depth, radius, 18));
+  return bin.add(profile.extrude(height).translate([0, 0, z0]));
+}
+
 interface Dish {
   flat: boolean;
   H: number;
@@ -286,32 +300,78 @@ export function buildKeycap(
       warnings.push("壁厚に対して外形が小さいため、内側の空洞を確保するよう壁を薄くしました。");
     }
 
-    let outer = taperedBody(
-      api,
-      bin,
-      params.bottomWidth,
-      params.bottomDepth,
-      params.bottomCornerRadius,
-      params.topWidth,
-      params.topDepth,
-      params.topCornerRadius,
-      tall,
-    );
+    const flanged = params.shellStyle === "flanged";
+    const flangeHeight = flanged
+      ? Math.min(params.flangeHeight, Math.max(0.7, dish.H - 2.4))
+      : 0;
+    if (flanged && flangeHeight + 0.05 < params.flangeHeight) {
+      warnings.push("フランジが高すぎるため、上段が残る高さに抑えました。");
+    }
+    const overhangX = flanged ? params.flangeOverhangX : 0;
+    const overhangY = flanged ? params.flangeOverhangY : 0;
+    const upperWidth = params.bottomWidth - 2 * overhangX;
+    const upperDepth = params.bottomDepth - 2 * overhangY;
+    if (flanged && (upperWidth < 6 || upperDepth < 6)) {
+      warnings.push("フランジの張り出しが大きく、上段が細くなっています。");
+    }
+
+    let outer: Manifold;
+    if (flanged) {
+      const plate = straightPlate(
+        api,
+        bin,
+        params.bottomWidth,
+        params.bottomDepth,
+        params.flangeCornerRadius,
+        0,
+        flangeHeight,
+      );
+      const upper = bin.add(
+        taperedBody(
+          api,
+          bin,
+          Math.max(4, upperWidth),
+          Math.max(4, upperDepth),
+          params.bottomCornerRadius,
+          params.topWidth,
+          params.topDepth,
+          params.topCornerRadius,
+          Math.max(1.2, tall - flangeHeight + 0.25),
+        ).translate([0, 0, flangeHeight - 0.25]),
+      );
+      outer = bin.add(plate.add(upper));
+    } else {
+      outer = taperedBody(
+          api,
+          bin,
+          params.bottomWidth,
+          params.bottomDepth,
+          params.bottomCornerRadius,
+          params.topWidth,
+          params.topDepth,
+          params.topCornerRadius,
+          tall,
+        );
+    }
     const originOffset = dish.down[2] * dish.H;
     outer = bin.add(outer.trimByPlane(dish.down, originOffset));
     if (!dish.flat) outer = bin.add(outer.subtract(dish.cutter(0)));
 
+    const cavityBottomW = flanged ? Math.max(4, upperWidth) : params.bottomWidth;
+    const cavityBottomD = flanged ? Math.max(4, upperDepth) : params.bottomDepth;
     let cavity = taperedBody(
       api,
       bin,
-      params.bottomWidth - 2 * sideInset,
-      params.bottomDepth - 2 * sideInset,
+      Math.max(1.2, cavityBottomW - 2 * sideInset),
+      Math.max(1.2, cavityBottomD - 2 * sideInset),
       Math.max(0, params.bottomCornerRadius - sideInset),
       Math.max(1.2, params.topWidth - 2 * sideInset),
       Math.max(1.2, params.topDepth - 2 * sideInset),
       Math.max(0, params.topCornerRadius - sideInset),
       tall + 1,
     );
+    // The flange stays a solid ledge. The cavity opens through its middle,
+    // inset to the inside of the upper body so it does not sever the step.
     cavity = bin.add(cavity.translate([0, 0, -1.2]));
     // Ceiling sits one wall thickness below the tilted top plane.
     const innerPlanePoint: Vec3 = [

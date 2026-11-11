@@ -17,6 +17,7 @@ import {
   PROFILES,
   rangeOf,
   PITCH_MM,
+  SHELL_STYLES,
   stabilizerSpacing,
   STEM_TYPES,
   UNIT_SHORTCUTS,
@@ -26,6 +27,7 @@ import {
   type KeycapParams,
   type NumericParam,
   type ProfileId,
+  type ShellStyle,
 } from "@/lib/keycap/params";
 import {
   customTemplateLabel,
@@ -58,6 +60,10 @@ const STEPS: Record<NumericParam, number> = {
   engraveDepth: 0.05,
   legendX: 0.1,
   legendY: 0.1,
+  flangeHeight: 0.05,
+  flangeOverhangX: 0.05,
+  flangeOverhangY: 0.05,
+  flangeCornerRadius: 0.05,
 };
 
 const PROFILE_NOTE: Record<ProfileId, string> = {
@@ -66,6 +72,11 @@ const PROFILE_NOTE: Record<ProfileId, string> = {
   dsa: "列の差が少ない低い球面。側面はほぼ直立です。",
   xda: "天面が広く、浅い球面の均一プロファイルです。",
   sa: "背が高く、球面ディッシュと傾斜が強いプロファイルです。",
+};
+
+const SHELL_LABEL: Record<ShellStyle, string> = {
+  plain: "通常",
+  flanged: "段付き（フランジ）",
 };
 
 const DISH_LABEL: Record<DishType, string> = {
@@ -298,6 +309,33 @@ export function Panel({
           この列は形状だけ差し替え、ステムと刻印は残します。
         </p>
         <div>
+          <p className="mb-1.5 text-[12px] text-[#cfc6b8]">外形</p>
+          <div className="flex flex-wrap gap-1.5">
+            {SHELL_STYLES.map((style) => (
+              <Choice
+                key={style}
+                active={params.shellStyle === style}
+                onClick={() => onChange({ ...params, shellStyle: style })}
+              >
+                {SHELL_LABEL[style]}
+              </Choice>
+            ))}
+          </div>
+        </div>
+        {params.shellStyle === "flanged" ? (
+          <>
+            <p className="text-[12px] leading-relaxed text-[#8d8274]">
+              底面は垂直なフランジ板です。その上に、張り出し分だけ内側へ入った上段が乗り、段差が棚になります。高さはフランジを含む全体です。
+            </p>
+            {field("flangeHeight", "フランジ高さ", "mm")}
+            <div className="grid grid-cols-2 gap-3">
+              {field("flangeOverhangX", "張り出し 左右", "mm")}
+              {field("flangeOverhangY", "張り出し 前後", "mm")}
+            </div>
+            {field("flangeCornerRadius", "フランジの角R", "mm")}
+          </>
+        ) : null}
+        <div>
           <p className="mb-1.5 text-[12px] text-[#cfc6b8]">サイズ（U）</p>
           <div className="flex flex-wrap gap-1.5">
             {UNIT_SHORTCUTS.map((unit) => (
@@ -341,7 +379,11 @@ export function Panel({
         {field("topSurfaceOffset", "上面オフセット", "mm")}
         <div className="grid grid-cols-2 gap-3">
           {field("topCornerRadius", "上面の角R", "mm")}
-          {field("bottomCornerRadius", "底面の角R", "mm")}
+          {field(
+            "bottomCornerRadius",
+            params.shellStyle === "flanged" ? "上段の下角R" : "底面の角R",
+            "mm",
+          )}
         </div>
         {field("wallThickness", "壁厚", "mm")}
       </Section>

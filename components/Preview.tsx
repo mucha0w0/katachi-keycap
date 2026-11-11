@@ -116,7 +116,7 @@ export function Preview({
         infiniteGrid
       />
       {mesh ? <KeycapMesh mesh={mesh} color={color} wire={wire} /> : null}
-      <OrbitControls makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={Math.PI * 0.49} />
+      <OrbitControls makeDefault enableDamping dampingFactor={0.08} minPolarAngle={0.05} maxPolarAngle={Math.PI - 0.08} />
       <Frame distance={distance} lookY={lookY} nonce={nonce} />
     </Canvas>
   );

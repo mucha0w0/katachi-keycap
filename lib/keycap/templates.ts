@@ -17,6 +17,7 @@ export interface KeycapTemplate {
 }
 
 const ivory = PREVIEW_COLORS[0].value;
+const black = PREVIEW_COLORS[2].value;
 const red = PREVIEW_COLORS[4].value;
 const navy = PREVIEW_COLORS[5].value;
 
@@ -93,6 +94,33 @@ export const KEYCAP_TEMPLATES: KeycapTemplate[] = [
     group: "ロング",
     blurb: "標準スペースバー。スタビライザー間隔は 100mm。",
     params: applyUnit(defaultParams(), 6.25),
+  },
+  {
+    id: "flange-1u-low",
+    label: "段付き 1U ロープロ",
+    group: "ロープロファイル",
+    blurb: "薄いフランジの上に、一回り小さいロープロファイルの天面。MX 十字。",
+    params: shape({
+      ...applyStem(defaultParams(), "mx"),
+      shellStyle: "flanged",
+      height: 7,
+      topTilt: 3,
+      dishType: "cylindrical",
+      dishDepth: 0.65,
+      bottomWidth: 18,
+      bottomDepth: 18,
+      topWidth: 12.6,
+      topDepth: 13.4,
+      topCornerRadius: 1.35,
+      bottomCornerRadius: 1.05,
+      flangeHeight: 1.35,
+      flangeOverhangX: 1.85,
+      flangeOverhangY: 1.7,
+      flangeCornerRadius: 1.6,
+      wallThickness: 1.15,
+      stemLength: 3.4,
+      previewColor: black,
+    }),
   },
   {
     id: "choc-1u",

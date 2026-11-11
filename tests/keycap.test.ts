@@ -241,6 +241,63 @@ describe("parameters change the solid", () => {
   });
 });
 
+describe("flanged shell", () => {
+  const flanged = {
+    ...defaultParams(),
+    shellStyle: "flanged" as const,
+    flangeHeight: 1.4,
+    flangeOverhangX: 1.8,
+    flangeOverhangY: 1.6,
+    flangeCornerRadius: 1.4,
+  };
+
+  it("keeps a wide skirt under a smaller body and stays watertight", () => {
+    let skirt = 0;
+    let body = 0;
+    const result = build(flanged, null, (solid) => {
+      const low = solid.slice(0.45);
+      const high = solid.slice(flanged.flangeHeight + 1.1);
+      const lowBounds = low.bounds();
+      const highBounds = high.bounds();
+      skirt = lowBounds.max[0] - lowBounds.min[0];
+      body = highBounds.max[0] - highBounds.min[0];
+      low.delete();
+      high.delete();
+    });
+    const stl = readBinaryStl(meshToBinaryStl(result.mesh));
+    const report = analyzeManifoldMesh(stl.positions, stl.indices);
+    expect(result.components).toBe(1);
+    expect(report.watertight).toBe(true);
+    expect(skirt).toBeGreaterThan(17.5);
+    expect(body).toBeLessThan(skirt - 2);
+    expect(result.bbox.max[2] - result.bbox.min[2]).toBeGreaterThan(9);
+  });
+
+  it.each([
+    ["2U", { ...flanged, ...{ unit: 2, bottomWidth: 37.05, topWidth: 31.25 } }],
+    ["6.25U", { ...flanged, unit: 6.25, bottomWidth: 118.013, topWidth: 112.213 }],
+    ["choc", { ...applyStem(flanged, "choc"), height: 6.6, stemLength: 3 }],
+    ["spherical homing", { ...flanged, dishType: "spherical" as const, dishDepth: 0.9, homing: "bar" as const }],
+    ["legend", { ...flanged, legend: "A", fontId: "lato" as const }],
+  ] as const)("%s stays one watertight solid", (_name, params) => {
+    const font = params.legend.trim() ? lato : null;
+    const result = build(params, font);
+    const report = analyzeManifoldMesh(
+      readBinaryStl(meshToBinaryStl(result.mesh)).positions,
+      readBinaryStl(meshToBinaryStl(result.mesh)).indices,
+    );
+    expect(result.components).toBe(1);
+    expect(report.watertight).toBe(true);
+  });
+
+  it("changes when the ledge or flange height changes", () => {
+    const baseVolume = build(flanged).volume;
+    expect(Math.abs(build({ ...flanged, flangeOverhangX: 2.8 }).volume - baseVolume)).toBeGreaterThan(1);
+    expect(Math.abs(build({ ...flanged, flangeHeight: 2.2 }).volume - baseVolume)).toBeGreaterThan(1);
+    expect(Math.abs(build({ ...flanged, flangeCornerRadius: 3.2 }).volume - baseVolume)).toBeGreaterThan(0.2);
+  });
+});
+
 describe("templates", () => {
   it("uses Cherry 1U MX as the default kit", () => {
     const cherry = KEYCAP_TEMPLATES.find((template) => template.id === "cherry-1u-mx");
