@@ -5,6 +5,7 @@ export const STEM_TYPES = ["mx", "choc", "alps"] as const;
 export const DISH_TYPES = ["cylindrical", "spherical", "flat"] as const;
 export const HOMING_MARKS = ["none", "bar", "dot"] as const;
 export const SHELL_STYLES = ["plain", "flanged"] as const;
+export const MESH_QUALITIES = ["draft", "standard", "fine"] as const;
 export const FONT_IDS = ["sawarabi", "lato", "space-mono"] as const;
 
 export type ProfileId = (typeof PROFILES)[number];
@@ -12,6 +13,7 @@ export type StemType = (typeof STEM_TYPES)[number];
 export type DishType = (typeof DISH_TYPES)[number];
 export type HomingMark = (typeof HOMING_MARKS)[number];
 export type ShellStyle = (typeof SHELL_STYLES)[number];
+export type MeshQuality = (typeof MESH_QUALITIES)[number];
 export type FontId = (typeof FONT_IDS)[number];
 
 export interface KeycapParams {
@@ -42,6 +44,7 @@ export interface KeycapParams {
   flangeOverhangX: number;
   flangeOverhangY: number;
   flangeCornerRadius: number;
+  meshQuality: MeshQuality;
   legend: string;
   fontId: FontId;
   textSize: number;
@@ -226,6 +229,7 @@ export function defaultParams(): KeycapParams {
     flangeOverhangX: 1.6,
     flangeOverhangY: 1.6,
     flangeCornerRadius: 1.2,
+    meshQuality: "standard",
     legend: "",
     fontId: "sawarabi",
     textSize: 4.2,
@@ -334,6 +338,7 @@ export function sanitize(input: Partial<KeycapParams>): KeycapParams {
     stemType: oneOf(merged.stemType, STEM_TYPES, base.stemType),
     homing: oneOf(merged.homing, HOMING_MARKS, base.homing),
     shellStyle: oneOf(merged.shellStyle, SHELL_STYLES, base.shellStyle),
+    meshQuality: oneOf(merged.meshQuality, MESH_QUALITIES, base.meshQuality),
     fontId: oneOf(merged.fontId, FONT_IDS, base.fontId),
     legend: String(merged.legend ?? "").slice(0, 32),
     previewColor: color,
@@ -368,6 +373,7 @@ const SHORT: Record<keyof KeycapParams, string> = {
   flangeOverhangX: "fox",
   flangeOverhangY: "foy",
   flangeCornerRadius: "fcr",
+  meshQuality: "mq",
   legend: "lg",
   fontId: "fn",
   textSize: "ts",

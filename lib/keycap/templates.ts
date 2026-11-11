@@ -119,6 +119,7 @@ export const KEYCAP_TEMPLATES: KeycapTemplate[] = [
       flangeCornerRadius: 1.6,
       wallThickness: 1.15,
       stemLength: 3.4,
+      meshQuality: "fine",
       previewColor: black,
     }),
   },

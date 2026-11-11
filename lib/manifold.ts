@@ -11,9 +11,9 @@ export function getManifold(): Promise<ManifoldToplevel> {
           ? await Module()
           : await Module({ locateFile: () => "/manifold.wasm" });
       wasm.setup();
-      wasm.setCircularSegments(72);
-      wasm.setMinCircularEdgeLength(0.18);
-      wasm.setMinCircularAngle(6);
+      wasm.setCircularSegments(256);
+      wasm.setMinCircularEdgeLength(0.01);
+      wasm.setMinCircularAngle(1);
       return wasm;
     })();
   }

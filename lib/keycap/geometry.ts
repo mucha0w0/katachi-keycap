@@ -1,5 +1,5 @@
 import type { CrossSection, Manifold, ManifoldToplevel, Vec3 } from "manifold-3d";
-import { stabilizerSpacing, type KeycapParams } from "./params";
+import { stabilizerSpacing, type KeycapParams, type MeshQuality } from "./params";
 import type { IndexedMesh } from "./stl";
 import { textCrossSection, type LegendFont } from "./text";
 
@@ -31,8 +31,31 @@ class Bin {
   }
 }
 
-const DISH_SEGMENTS = 112;
 const STEM_SEGMENTS = 64;
+
+const QUALITY: Record<MeshQuality, { chord: number; cornerMin: number; dishFacets: number }> = {
+  draft: { chord: 0.05, cornerMin: 8, dishFacets: 18 },
+  standard: { chord: 0.02, cornerMin: 16, dishFacets: 36 },
+  fine: { chord: 0.01, cornerMin: 24, dishFacets: 56 },
+};
+
+function quarterSteps(radius: number, quality: MeshQuality): number {
+  const spec = QUALITY[quality];
+  if (radius < 0.02) return 1;
+  const ratio = Math.min(0.5, spec.chord / radius);
+  const step = 2 * Math.acos(Math.max(-1, 1 - ratio));
+  const byChord = Math.ceil((Math.PI / 2) / Math.max(step, 1e-4));
+  return Math.min(96, Math.max(spec.cornerMin, byChord));
+}
+
+function circleSegments(radius: number, arc: number, quality: MeshQuality): number {
+  const spec = QUALITY[quality];
+  const ratio = Math.min(0.5, spec.chord / Math.max(radius, 0.5));
+  const step = 2 * Math.acos(Math.max(-1, 1 - ratio));
+  const byChord = Math.ceil((2 * Math.PI) / Math.max(step, 1e-4));
+  const byArc = Math.ceil((spec.dishFacets * 2 * Math.PI) / Math.max(arc, 0.25));
+  return Math.min(640, Math.max(64, byChord, byArc));
+}
 
 function roundedRect(
   api: ManifoldToplevel,
@@ -51,65 +74,61 @@ function roundedRect(
   return rounded;
 }
 
-function roundedOutline(width: number, depth: number, radius: number): Array<[number, number]> {
+function clampRadius(width: number, depth: number, radius: number): number {
+  return Math.min(Math.max(radius, 0), width / 2 - 0.02, depth / 2 - 0.02);
+}
+
+/** CCW ring. Flat-side endpoints sit exactly on x=±width/2 and y=±depth/2. */
+function profileRing(
+  width: number,
+  depth: number,
+  radius: number,
+  cornerSteps: number,
+  straightSteps: number,
+): Array<[number, number]> {
   const w = Math.max(width, 0.4);
   const d = Math.max(depth, 0.4);
-  const r = Math.min(Math.max(radius, 0), w / 2 - 0.02, d / 2 - 0.02);
+  let r = clampRadius(w, d, radius);
   const hw = w / 2;
   const hd = d / 2;
+  let arcSteps = cornerSteps;
   if (r < 0.02) {
-    return [
-      [hw, hd],
-      [-hw, hd],
-      [-hw, -hd],
-      [hw, -hd],
-    ];
+    if (cornerSteps <= 1) {
+      arcSteps = 1;
+      r = 0;
+    } else {
+      r = clampRadius(w, d, 0.05);
+    }
   }
-  const pts: Array<[number, number]> = [];
   const corners: Array<[number, number, number]> = [
     [hw - r, hd - r, 0],
     [-(hw - r), hd - r, Math.PI / 2],
     [-(hw - r), -(hd - r), Math.PI],
     [hw - r, -(hd - r), (3 * Math.PI) / 2],
   ];
-  const steps = 8;
-  for (const [ox, oy, a0] of corners) {
-    pts.push([ox + r, oy]);
-    for (let i = 1; i <= steps; i++) {
-      const a = a0 + (i / steps) * (Math.PI / 2);
-      pts.push([ox + Math.cos(a) * r, oy + Math.sin(a) * r]);
+  const pts: Array<[number, number]> = [];
+  for (let k = 0; k < 4; k++) {
+    const [cx, cy, a0] = corners[k];
+    const next = corners[(k + 1) % 4];
+    for (let i = 0; i < arcSteps; i++) {
+      if (r < 0.02) {
+        pts.push([k === 0 || k === 3 ? hw : -hw, k < 2 ? hd : -hd]);
+      } else {
+        const a = a0 + (i / arcSteps) * (Math.PI / 2);
+        pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+      }
+    }
+    const end: [number, number] =
+      r < 0.02
+        ? [(k + 1) % 4 === 0 || (k + 1) % 4 === 3 ? hw : -hw, (k + 1) % 4 < 2 ? hd : -hd]
+        : [next[0] + Math.cos(next[2]) * r, next[1] + Math.sin(next[2]) * r];
+    const start = pts[pts.length - 1];
+    for (let s = 1; s <= straightSteps; s++) {
+      const t = s / (straightSteps + 1);
+      pts.push([start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t]);
     }
   }
   return pts;
-}
-
-function resampleRing(pts: Array<[number, number]>, count: number): Array<[number, number]> {
-  const n = pts.length;
-  const segLen: number[] = [];
-  let total = 0;
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    const len = Math.hypot(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]);
-    segLen.push(len);
-    total += len;
-  }
-  const out: Array<[number, number]> = [];
-  for (let s = 0; s < count; s++) {
-    let target = (s / count) * total;
-    let i = 0;
-    while (i < n - 1 && target > segLen[i]) {
-      target -= segLen[i];
-      i++;
-    }
-    const j = (i + 1) % n;
-    const den = segLen[i] || 1;
-    const t = target / den;
-    out.push([
-      pts[i][0] + (pts[j][0] - pts[i][0]) * t,
-      pts[i][1] + (pts[j][1] - pts[i][1]) * t,
-    ]);
-  }
-  return out;
 }
 
 function loft(
@@ -123,11 +142,20 @@ function loft(
   topR: number,
   z0: number,
   z1: number,
+  quality: MeshQuality,
 ): Manifold {
-  const perimeter = 2 * (Math.max(bottomW, topW) + Math.max(bottomD, topD));
-  const count = Math.min(160, Math.max(48, Math.round(perimeter / 1.5)));
-  const bottom = resampleRing(roundedOutline(bottomW, bottomD, bottomR), count);
-  const top = resampleRing(roundedOutline(topW, topD, topR), count);
+  const cornerSteps = Math.max(quarterSteps(bottomR, quality), quarterSteps(topR, quality));
+  const straightLen = Math.max(
+    bottomW - 2 * clampRadius(bottomW, bottomD, bottomR),
+    topW - 2 * clampRadius(topW, topD, topR),
+    bottomD - 2 * clampRadius(bottomW, bottomD, bottomR),
+    topD - 2 * clampRadius(topW, topD, topR),
+    0.4,
+  );
+  const straightSteps = Math.max(1, Math.ceil(straightLen / (quality === "fine" ? 1.1 : 1.6)));
+  const bottom = profileRing(bottomW, bottomD, bottomR, cornerSteps, straightSteps);
+  const top = profileRing(topW, topD, topR, cornerSteps, straightSteps);
+  const count = bottom.length;
   const positions: number[] = [];
   for (const [x, y] of bottom) positions.push(x, y, z0);
   for (const [x, y] of top) positions.push(x, y, z1);
@@ -164,8 +192,21 @@ function taperedBody(
   topD: number,
   topR: number,
   height: number,
+  quality: MeshQuality,
 ): Manifold {
-  return loft(api, bin, bottomW, bottomD, bottomR, topW, topD, topR, 0, Math.max(height, 0.2));
+  return loft(
+    api,
+    bin,
+    bottomW,
+    bottomD,
+    bottomR,
+    topW,
+    topD,
+    topR,
+    0,
+    Math.max(height, 0.2),
+    quality,
+  );
 }
 
 function straightPlate(
@@ -176,8 +217,21 @@ function straightPlate(
   radius: number,
   z0: number,
   z1: number,
+  quality: MeshQuality,
 ): Manifold {
-  return loft(api, bin, width, depth, radius, width, depth, radius, z0, Math.max(z1, z0 + 0.15));
+  return loft(
+    api,
+    bin,
+    width,
+    depth,
+    radius,
+    width,
+    depth,
+    radius,
+    z0,
+    Math.max(z1, z0 + 0.15),
+    quality,
+  );
 }
 
 interface Dish {
@@ -218,7 +272,9 @@ function buildDish(api: ManifoldToplevel, bin: Bin, params: KeycapParams, warnin
     H + up[2] * (R - d),
   ];
 
-  const segments = R > 140 ? 72 : R > 70 ? 96 : DISH_SEGMENTS;
+  const halfChord = Math.min(chord / 2, Math.max(R - 1e-4, 0));
+  const arc = R > 0 ? 2 * Math.asin(halfChord / R) : 0;
+  const segments = circleSegments(Math.max(R, 1), arc, params.meshQuality);
 
   const halfSpace = (delta: number) => {
     const point: Vec3 = [0, 0, H];
@@ -367,6 +423,14 @@ function weldNeedles(api: ManifoldToplevel, solid: Manifold, tolerance: number):
   const buckets = new Map<string, number[]>();
   const remap = new Uint32Array(pos.length / stride);
   const welded: number[] = [];
+  let maxAbsX = 0;
+  let maxAbsY = 0;
+  for (let i = 0; i < remap.length; i++) {
+    maxAbsX = Math.max(maxAbsX, Math.abs(pos[i * stride]));
+    maxAbsY = Math.max(maxAbsY, Math.abs(pos[i * stride + 1]));
+  }
+  const pullsFootprint = (a: number, b: number, limit: number) =>
+    Math.abs(a) > limit - 1e-4 && Math.abs(b) < Math.abs(a) - 1e-4;
   const bucketKey = (x: number, y: number, z: number) =>
     `${Math.floor(x / tolerance)},${Math.floor(y / tolerance)},${Math.floor(z / tolerance)}`;
   for (let i = 0; i < remap.length; i++) {
@@ -386,7 +450,13 @@ function weldNeedles(api: ManifoldToplevel, solid: Manifold, tolerance: number):
             const ox = welded[candidate * 3];
             const oy = welded[candidate * 3 + 1];
             const oz = welded[candidate * 3 + 2];
-            if (Math.hypot(ox - x, oy - y, oz - z) <= tolerance) {
+            if (
+              Math.hypot(ox - x, oy - y, oz - z) <= tolerance &&
+              !pullsFootprint(x, ox, maxAbsX) &&
+              !pullsFootprint(ox, x, maxAbsX) &&
+              !pullsFootprint(y, oy, maxAbsY) &&
+              !pullsFootprint(oy, y, maxAbsY)
+            ) {
               id = candidate;
               break;
             }
@@ -526,6 +596,7 @@ export function buildKeycap(
         params.flangeCornerRadius,
         0,
         flangeHeight,
+        params.meshQuality,
       );
       const upper = bin.add(
         taperedBody(
@@ -538,6 +609,7 @@ export function buildKeycap(
           params.topDepth,
           params.topCornerRadius,
           Math.max(1.2, tall - flangeHeight + 0.25),
+          params.meshQuality,
         ).translate([0, 0, flangeHeight - 0.25]),
       );
       outer = bin.add(plate.add(upper));
@@ -552,6 +624,7 @@ export function buildKeycap(
           params.topDepth,
           params.topCornerRadius,
           tall,
+          params.meshQuality,
         );
     }
     const originOffset = dish.down[2] * dish.H;
@@ -570,6 +643,7 @@ export function buildKeycap(
       Math.max(1.2, params.topDepth - 2 * sideInset),
       Math.max(0, params.topCornerRadius - sideInset),
       tall + 1,
+      params.meshQuality,
     );
     // The flange stays a solid ledge. The cavity opens through its middle,
     // inset to the inside of the upper body so it does not sever the step.
@@ -697,9 +771,8 @@ export function buildKeycap(
     const positive = parts.filter((part) => part.volume() > 0.05);
     if (positive.length === 0) throw new Error("形状が空になりました");
     const body = positive.length === 1 ? positive[0] : bin.add(api.Manifold.union(positive));
-    const coarse = bin.add(body.simplify(0.02));
-    const welded = weldNeedles(api, coarse, 0.035);
-    const simplified = welded === coarse ? coarse : bin.add(welded);
+    const welded = weldNeedles(api, body, 0.012);
+    const simplified = welded === body ? body : bin.add(welded);
     const meshOut = simplified.getMesh();
     const bbox = simplified.boundingBox();
     const volume = simplified.volume();

@@ -17,6 +17,7 @@ import {
   PROFILES,
   rangeOf,
   PITCH_MM,
+  MESH_QUALITIES,
   SHELL_STYLES,
   stabilizerSpacing,
   STEM_TYPES,
@@ -26,6 +27,7 @@ import {
   type HomingMark,
   type KeycapParams,
   type NumericParam,
+  type MeshQuality,
   type ProfileId,
   type ShellStyle,
 } from "@/lib/keycap/params";
@@ -72,6 +74,12 @@ const PROFILE_NOTE: Record<ProfileId, string> = {
   dsa: "列の差が少ない低い球面。側面はほぼ直立です。",
   xda: "天面が広く、浅い球面の均一プロファイルです。",
   sa: "背が高く、球面ディッシュと傾斜が強いプロファイルです。",
+};
+
+const QUALITY_LABEL: Record<MeshQuality, string> = {
+  draft: "速い",
+  standard: "標準",
+  fine: "精細",
 };
 
 const SHELL_LABEL: Record<ShellStyle, string> = {
@@ -473,6 +481,23 @@ export function Panel({
       </Section>
 
       <Section index="04" title="その他">
+        <div>
+          <p className="mb-1.5 text-[12px] text-[#cfc6b8]">メッシュ品質</p>
+          <div className="flex flex-wrap gap-1.5">
+            {MESH_QUALITIES.map((quality) => (
+              <Choice
+                key={quality}
+                active={params.meshQuality === quality}
+                onClick={() => onChange({ ...params, meshQuality: quality })}
+              >
+                {QUALITY_LABEL[quality]}
+              </Choice>
+            ))}
+          </div>
+          <p className="mt-1.5 text-[12px] leading-relaxed text-[#8d8274]">
+            角とディッシュを弦の誤差で分割します。速い 0.05mm、標準 0.02mm、精細 0.01mm。プレビューとSTLは同じメッシュです。
+          </p>
+        </div>
         <div>
           <p className="mb-1.5 text-[12px] text-[#cfc6b8]">ホーミング</p>
           <div className="flex flex-wrap gap-1.5">
