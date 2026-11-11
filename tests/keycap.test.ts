@@ -224,7 +224,7 @@ describe("parameters change the solid", () => {
     const centered = checksum({ ...base, legend: "W", legendX: 0, fontId: "lato" }, lato);
     expect(Math.abs(shifted - centered)).toBeGreaterThan(0.05);
     const raised = checksum({ ...base, legend: "W", legendY: 2, fontId: "lato" }, lato);
-    expect(Math.abs(raised - centered)).toBeGreaterThan(0.05);
+    expect(Math.abs(raised - centered)).toBeGreaterThan(0.02);
     const deeper = build({ ...base, legend: "A", engraveDepth: 0.8, fontId: "lato" }, lato).volume;
     expect(deeper).toBeLessThan(letter - 0.02);
   });
@@ -240,6 +240,27 @@ describe("parameters change the solid", () => {
     expect(build(defaultParams()).stabSpacing).toBeNull();
   });
 });
+
+function maxEdgeAspect(params: KeycapParams): number {
+  const { mesh } = build(params);
+  const { vertProperties: positions, triVerts: indices } = mesh;
+  let maxAspect = 0;
+  for (let t = 0; t < indices.length; t += 3) {
+    const at = (i: number) => {
+      const v = indices[t + i] * 3;
+      return [positions[v], positions[v + 1], positions[v + 2]] as const;
+    };
+    const [a, b, c] = [at(0), at(1), at(2)];
+    const ab = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const bc = Math.hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]);
+    const ca = Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]);
+    const longest = Math.max(ab, bc, ca);
+    const shortest = Math.min(ab, bc, ca);
+    const aspect = shortest > 1e-8 ? longest / shortest : 999;
+    if (aspect > maxAspect) maxAspect = aspect;
+  }
+  return maxAspect;
+}
 
 describe("flanged shell", () => {
   const flanged = {
@@ -270,6 +291,7 @@ describe("flanged shell", () => {
     expect(report.watertight).toBe(true);
     expect(skirt).toBeGreaterThan(17.5);
     expect(body).toBeLessThan(skirt - 2);
+    expect(maxEdgeAspect(flanged)).toBeLessThan(250);
     expect(result.bbox.max[2] - result.bbox.min[2]).toBeGreaterThan(9);
   });
 

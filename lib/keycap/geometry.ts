@@ -51,6 +51,109 @@ function roundedRect(
   return rounded;
 }
 
+function roundedOutline(width: number, depth: number, radius: number): Array<[number, number]> {
+  const w = Math.max(width, 0.4);
+  const d = Math.max(depth, 0.4);
+  const r = Math.min(Math.max(radius, 0), w / 2 - 0.02, d / 2 - 0.02);
+  const hw = w / 2;
+  const hd = d / 2;
+  if (r < 0.02) {
+    return [
+      [hw, hd],
+      [-hw, hd],
+      [-hw, -hd],
+      [hw, -hd],
+    ];
+  }
+  const pts: Array<[number, number]> = [];
+  const corners: Array<[number, number, number]> = [
+    [hw - r, hd - r, 0],
+    [-(hw - r), hd - r, Math.PI / 2],
+    [-(hw - r), -(hd - r), Math.PI],
+    [hw - r, -(hd - r), (3 * Math.PI) / 2],
+  ];
+  const steps = 8;
+  for (const [ox, oy, a0] of corners) {
+    pts.push([ox + r, oy]);
+    for (let i = 1; i <= steps; i++) {
+      const a = a0 + (i / steps) * (Math.PI / 2);
+      pts.push([ox + Math.cos(a) * r, oy + Math.sin(a) * r]);
+    }
+  }
+  return pts;
+}
+
+function resampleRing(pts: Array<[number, number]>, count: number): Array<[number, number]> {
+  const n = pts.length;
+  const segLen: number[] = [];
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const len = Math.hypot(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]);
+    segLen.push(len);
+    total += len;
+  }
+  const out: Array<[number, number]> = [];
+  for (let s = 0; s < count; s++) {
+    let target = (s / count) * total;
+    let i = 0;
+    while (i < n - 1 && target > segLen[i]) {
+      target -= segLen[i];
+      i++;
+    }
+    const j = (i + 1) % n;
+    const den = segLen[i] || 1;
+    const t = target / den;
+    out.push([
+      pts[i][0] + (pts[j][0] - pts[i][0]) * t,
+      pts[i][1] + (pts[j][1] - pts[i][1]) * t,
+    ]);
+  }
+  return out;
+}
+
+function loft(
+  api: ManifoldToplevel,
+  bin: Bin,
+  bottomW: number,
+  bottomD: number,
+  bottomR: number,
+  topW: number,
+  topD: number,
+  topR: number,
+  z0: number,
+  z1: number,
+): Manifold {
+  const perimeter = 2 * (Math.max(bottomW, topW) + Math.max(bottomD, topD));
+  const count = Math.min(160, Math.max(48, Math.round(perimeter / 1.5)));
+  const bottom = resampleRing(roundedOutline(bottomW, bottomD, bottomR), count);
+  const top = resampleRing(roundedOutline(topW, topD, topR), count);
+  const positions: number[] = [];
+  for (const [x, y] of bottom) positions.push(x, y, z0);
+  for (const [x, y] of top) positions.push(x, y, z1);
+  const indices: number[] = [];
+  const addCap = (ring: Array<[number, number]>, offset: number, flip: boolean) => {
+    const triangles = api.triangulate([ring]) as Array<[number, number, number]>;
+    for (const tri of triangles) {
+      const [a, b, c] = tri;
+      if (flip) indices.push(offset + c, offset + b, offset + a);
+      else indices.push(offset + a, offset + b, offset + c);
+    }
+  };
+  addCap(bottom, 0, true);
+  addCap(top, count, false);
+  for (let i = 0; i < count; i++) {
+    const j = (i + 1) % count;
+    indices.push(i, j, count + j, i, count + j, count + i);
+  }
+  const mesh = new api.Mesh({
+    numProp: 3,
+    vertProperties: new Float32Array(positions),
+    triVerts: new Uint32Array(indices),
+  });
+  return bin.add(new api.Manifold(mesh));
+}
+
 function taperedBody(
   api: ManifoldToplevel,
   bin: Bin,
@@ -62,12 +165,7 @@ function taperedBody(
   topR: number,
   height: number,
 ): Manifold {
-  const slab = 0.12;
-  const bottomCs = bin.add(roundedRect(api, bottomW, bottomD, bottomR, 18));
-  const topCs = bin.add(roundedRect(api, topW, topD, topR, 18));
-  const bottom = bin.add(bottomCs.extrude(slab));
-  const top = bin.add(topCs.extrude(slab).translate([0, 0, Math.max(height, slab)]));
-  return bin.add(api.Manifold.hull([bottom, top]));
+  return loft(api, bin, bottomW, bottomD, bottomR, topW, topD, topR, 0, Math.max(height, 0.2));
 }
 
 function straightPlate(
@@ -79,9 +177,7 @@ function straightPlate(
   z0: number,
   z1: number,
 ): Manifold {
-  const height = Math.max(0.15, z1 - z0);
-  const profile = bin.add(roundedRect(api, width, depth, radius, 18));
-  return bin.add(profile.extrude(height).translate([0, 0, z0]));
+  return loft(api, bin, width, depth, radius, width, depth, radius, z0, Math.max(z1, z0 + 0.15));
 }
 
 interface Dish {
@@ -261,6 +357,111 @@ function makeAlpsStem(
     innerCs.extrude(Math.max(0.2, holeTop - holeBottom)).translate([x, 0, holeBottom]),
   );
   return bin.add(outer.subtract(inner));
+}
+
+function weldNeedles(api: ManifoldToplevel, solid: Manifold, tolerance: number): Manifold {
+  const src = solid.getMesh();
+  const stride = src.numProp;
+  const pos = src.vertProperties;
+  const idx = src.triVerts;
+  const buckets = new Map<string, number[]>();
+  const remap = new Uint32Array(pos.length / stride);
+  const welded: number[] = [];
+  const bucketKey = (x: number, y: number, z: number) =>
+    `${Math.floor(x / tolerance)},${Math.floor(y / tolerance)},${Math.floor(z / tolerance)}`;
+  for (let i = 0; i < remap.length; i++) {
+    const x = pos[i * stride];
+    const y = pos[i * stride + 1];
+    const z = pos[i * stride + 2];
+    const cx = Math.floor(x / tolerance);
+    const cy = Math.floor(y / tolerance);
+    const cz = Math.floor(z / tolerance);
+    let id = -1;
+    for (let dx = -1; dx <= 1 && id < 0; dx++) {
+      for (let dy = -1; dy <= 1 && id < 0; dy++) {
+        for (let dz = -1; dz <= 1 && id < 0; dz++) {
+          const list = buckets.get(`${cx + dx},${cy + dy},${cz + dz}`);
+          if (!list) continue;
+          for (const candidate of list) {
+            const ox = welded[candidate * 3];
+            const oy = welded[candidate * 3 + 1];
+            const oz = welded[candidate * 3 + 2];
+            if (Math.hypot(ox - x, oy - y, oz - z) <= tolerance) {
+              id = candidate;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (id < 0) {
+      id = welded.length / 3;
+      welded.push(x, y, z);
+      const key = bucketKey(x, y, z);
+      const list = buckets.get(key);
+      if (list) list.push(id);
+      else buckets.set(key, [id]);
+    }
+    remap[i] = id;
+  }
+  const tris: number[] = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = remap[idx[t]];
+    const b = remap[idx[t + 1]];
+    const c = remap[idx[t + 2]];
+    if (a === b || b === c || c === a) continue;
+    tris.push(a, b, c);
+  }
+  try {
+    const cleaned = new api.Manifold(
+      new api.Mesh({
+        numProp: 3,
+        vertProperties: new Float32Array(welded),
+        triVerts: new Uint32Array(tris),
+      }),
+    );
+    const exported = cleaned.getMesh();
+    if (cleaned.isEmpty() || cleaned.status() !== "NoError" || !indexedMeshIsWatertight(exported)) {
+      cleaned.delete();
+      return solid;
+    }
+    return cleaned;
+  } catch {
+    return solid;
+  }
+}
+
+function indexedMeshIsWatertight(mesh: { vertProperties: Float32Array; triVerts: Uint32Array; numProp: number }): boolean {
+  const { triVerts: idx, vertProperties: pos, numProp } = mesh;
+  const map = new Map<string, number>();
+  const welded: number[] = [];
+  const at = (vertex: number) => {
+    const x = pos[vertex * numProp];
+    const y = pos[vertex * numProp + 1];
+    const z = pos[vertex * numProp + 2];
+    const key = `${x},${y},${z}`;
+    let id = map.get(key);
+    if (id === undefined) {
+      id = welded.length / 3;
+      map.set(key, id);
+      welded.push(x, y, z);
+    }
+    return id;
+  };
+  const edges = new Map<string, number>();
+  const edgeKey = (i: number, j: number) => (i < j ? `${i}|${j}` : `${j}|${i}`);
+  for (let t = 0; t < idx.length; t += 3) {
+    const tri = [at(idx[t]), at(idx[t + 1]), at(idx[t + 2])];
+    if (tri[0] === tri[1] || tri[1] === tri[2] || tri[2] === tri[0]) return false;
+    for (let e = 0; e < 3; e++) {
+      const edge = edgeKey(tri[e], tri[(e + 1) % 3]);
+      edges.set(edge, (edges.get(edge) ?? 0) + 1);
+    }
+  }
+  for (const count of edges.values()) {
+    if (count !== 2) return false;
+  }
+  return idx.length > 0;
 }
 
 export function buildKeycap(
@@ -496,7 +697,9 @@ export function buildKeycap(
     const positive = parts.filter((part) => part.volume() > 0.05);
     if (positive.length === 0) throw new Error("形状が空になりました");
     const body = positive.length === 1 ? positive[0] : bin.add(api.Manifold.union(positive));
-    const simplified = bin.add(body.simplify(0.001));
+    const coarse = bin.add(body.simplify(0.02));
+    const welded = weldNeedles(api, coarse, 0.035);
+    const simplified = welded === coarse ? coarse : bin.add(welded);
     const meshOut = simplified.getMesh();
     const bbox = simplified.boundingBox();
     const volume = simplified.volume();
