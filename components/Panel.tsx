@@ -1,8 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
-import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
 import {
   applyProfile,
   applyStem,
@@ -26,6 +27,13 @@ import {
   type NumericParam,
   type ProfileId,
 } from "@/lib/keycap/params";
+import {
+  customTemplateLabel,
+  KEYCAP_TEMPLATES,
+  matchingTemplate,
+  TEMPLATE_GROUPS,
+  templateById,
+} from "@/lib/keycap/templates";
 
 const STEPS: Record<NumericParam, number> = {
   unit: 0.05,
@@ -182,12 +190,20 @@ function NumField({
   );
 }
 
+const CUSTOM_VALUE = "__custom__";
+
 export function Panel({
   params,
+  baseTemplateId,
   onChange,
+  onSelectTemplate,
+  onResetTemplate,
 }: {
   params: KeycapParams;
+  baseTemplateId: string;
   onChange: (params: KeycapParams) => void;
+  onSelectTemplate: (id: string) => void;
+  onResetTemplate: () => void;
 }) {
   const setNum = (key: NumericParam, value: number) => {
     if (key === "unit") {
@@ -218,8 +234,53 @@ export function Panel({
   const slotW = (params.stemCrossWidth + params.stemClearance).toFixed(2);
   const slotL = (params.stemCrossLength + params.stemClearance).toFixed(2);
 
+  const exact = matchingTemplate(params);
+  const base = templateById(baseTemplateId) ?? KEYCAP_TEMPLATES[0];
+  const diverged = exact?.id !== base.id;
+  const selectValue = diverged ? CUSTOM_VALUE : base.id;
+
   return (
     <div>
+      <div className="sticky top-0 z-10 border-b border-[#343028] bg-[#1a1814] px-4 py-3">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <p className="text-[12px] tracking-[0.16em] text-[#cfc6b8]">テンプレート</p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={!diverged}
+            onClick={onResetTemplate}
+          >
+            テンプレートに戻す
+          </Button>
+        </div>
+        <Select
+          value={selectValue}
+          onValueChange={(id) => {
+            if (id === CUSTOM_VALUE) return;
+            onSelectTemplate(id);
+          }}
+        >
+          <SelectTrigger label="テンプレート" className="[&>span]:line-clamp-2" />
+          <SelectContent>
+            {diverged ? (
+              <SelectItem value={CUSTOM_VALUE}>{customTemplateLabel(base)}</SelectItem>
+            ) : null}
+            {TEMPLATE_GROUPS.map((group) => (
+              <SelectGroup key={group} label={group}>
+                {KEYCAP_TEMPLATES.filter((template) => template.group === group).map((template) => (
+                  <SelectItem key={template.id} value={template.id}>
+                    {template.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="mt-2 text-[12px] leading-relaxed text-[#8d8274]">
+          {diverged ? `${customTemplateLabel(base)}。数値は手で変わっています。` : base.blurb}
+        </p>
+      </div>
       <Section index="01" title="形状">
         <div className="flex flex-wrap gap-1.5">
           {PROFILES.map((profile) => (
@@ -232,7 +293,10 @@ export function Panel({
             </Choice>
           ))}
         </div>
-        <p className="text-[12px] leading-relaxed text-[#8d8274]">{PROFILE_NOTE[params.profile]}</p>
+        <p className="text-[12px] leading-relaxed text-[#8d8274]">
+          {PROFILE_NOTE[params.profile]}
+          この列は形状だけ差し替え、ステムと刻印は残します。
+        </p>
         <div>
           <p className="mb-1.5 text-[12px] text-[#cfc6b8]">サイズ（U）</p>
           <div className="flex flex-wrap gap-1.5">

@@ -25,7 +25,7 @@ export function SelectTrigger({ label, className }: { label: string; className?:
   return (
     <SelectPrimitive.Trigger
       className={cn(
-        "flex h-10 w-full items-center justify-between gap-3 rounded-xl border border-[#3a342c] bg-[#141311] px-3 text-left text-sm text-[#f4efe6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ff4d1c]",
+        "flex min-h-10 w-full items-center justify-between gap-3 rounded-xl border border-[#3a342c] bg-[#141311] px-3 py-2 text-left text-sm text-[#f4efe6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ff4d1c]",
         className,
       )}
       aria-label={label}
@@ -42,13 +42,26 @@ export function SelectContent({ children }: { children: ReactNode }) {
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
-        className="z-50 overflow-hidden rounded-xl border border-[#3a342c] bg-[#1c1a16] text-[#f4efe6] shadow-2xl"
+        className="z-50 max-h-[min(70vh,36rem)] overflow-hidden rounded-xl border border-[#3a342c] bg-[#1c1a16] text-[#f4efe6] shadow-2xl"
         position="popper"
         sideOffset={6}
       >
-        <SelectPrimitive.Viewport className="p-1">{children}</SelectPrimitive.Viewport>
+        <SelectPrimitive.Viewport className="max-h-[min(70vh,36rem)] overflow-y-auto p-1">
+          {children}
+        </SelectPrimitive.Viewport>
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
+  );
+}
+
+export function SelectGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <SelectPrimitive.Group>
+      <SelectPrimitive.Label className="px-3 pt-2 pb-1 text-[10px] tracking-[0.18em] text-[#8d8274]">
+        {label}
+      </SelectPrimitive.Label>
+      {children}
+    </SelectPrimitive.Group>
   );
 }
 

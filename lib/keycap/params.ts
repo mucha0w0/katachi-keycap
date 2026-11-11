@@ -387,8 +387,17 @@ export function paramsFromQuery(search: string): KeycapParams | null {
   return sanitize(patch);
 }
 
-export function paramsToJson(params: KeycapParams): string {
-  return JSON.stringify({ app: "katachi", version: 1, params }, null, 2);
+export function paramsToJson(params: KeycapParams, templateId?: string): string {
+  return JSON.stringify(
+    { app: "katachi", version: 1, template: templateId, params },
+    null,
+    2,
+  );
+}
+
+export function templateIdFromJson(text: string): string | null {
+  const data = JSON.parse(text) as { template?: unknown };
+  return typeof data.template === "string" ? data.template : null;
 }
 
 export function paramsFromJson(text: string): KeycapParams {

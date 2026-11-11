@@ -15,8 +15,10 @@ import {
   paramsToJson,
   paramsToQuery,
   stlFilename,
+  templateIdFromJson,
   type KeycapParams,
 } from "@/lib/keycap/params";
+import { matchingTemplate, templateById } from "@/lib/keycap/templates";
 import { meshToBinaryStl } from "@/lib/keycap/stl";
 import { loadFont } from "@/lib/keycap/text";
 import { getManifold } from "@/lib/manifold";
@@ -25,11 +27,20 @@ function formatMm(value: number) {
   return value.toFixed(2);
 }
 
+function bootParams(): KeycapParams {
+  if (typeof window === "undefined") return defaultParams();
+  return paramsFromQuery(window.location.search) ?? defaultParams();
+}
+
+function bootTemplateId(params: KeycapParams): string {
+  if (typeof window === "undefined") return "cherry-1u-mx";
+  const hinted = new URLSearchParams(window.location.search).get("tpl");
+  return matchingTemplate(params)?.id ?? templateById(hinted)?.id ?? "cherry-1u-mx";
+}
+
 export default function App() {
-  const [params, setParams] = useState<KeycapParams>(() => {
-    if (typeof window === "undefined") return defaultParams();
-    return paramsFromQuery(window.location.search) ?? defaultParams();
-  });
+  const [params, setParams] = useState<KeycapParams>(bootParams);
+  const [baseTemplateId, setBaseTemplateId] = useState(() => bootTemplateId(bootParams()));
   const [result, setResult] = useState<BuildResult | null>(null);
   const [building, setBuilding] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -40,11 +51,12 @@ export default function App() {
 
   useEffect(() => {
     if (!params) return;
-    const query = paramsToQuery(params);
-    const next = query ? `${window.location.pathname}?${query}` : window.location.pathname;
+    const query = new URLSearchParams(paramsToQuery(params));
+    query.set("tpl", baseTemplateId);
+    const next = `${window.location.pathname}?${query.toString()}`;
     const current = `${window.location.pathname}${window.location.search}`;
     if (next !== current) window.history.replaceState(null, "", next);
-  }, [params]);
+  }, [params, baseTemplateId]);
 
   useEffect(() => {
     if (!params) return;
@@ -114,7 +126,7 @@ export default function App() {
   };
 
   const saveJson = () => {
-    const blob = new Blob([paramsToJson(params)], { type: "application/json" });
+    const blob = new Blob([paramsToJson(params, baseTemplateId)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -131,6 +143,19 @@ export default function App() {
     } catch {
       setToast(url);
     }
+  };
+
+  const commitParams = (next: KeycapParams) => {
+    setParams(next);
+    const match = matchingTemplate(next);
+    if (match) setBaseTemplateId(match.id);
+  };
+
+  const selectTemplate = (id: string) => {
+    const template = templateById(id);
+    if (!template) return;
+    setParams(template.params);
+    setBaseTemplateId(template.id);
   };
 
   return (
@@ -220,7 +245,7 @@ export default function App() {
         <aside className="flex min-h-0 flex-col border-t border-[#343028] bg-[#1a1814] md:border-t-0 md:border-l">
           <div className="flex items-center justify-between border-b border-[#343028] px-4 py-2">
             <p className="text-[11px] tracking-[0.2em] text-[#8d8274]">仕様</p>
-            <Button variant="ghost" size="sm" onClick={() => setParams(defaultParams())}>
+            <Button variant="ghost" size="sm" onClick={() => selectTemplate("cherry-1u-mx")}>
               初期値
             </Button>
           </div>
@@ -233,7 +258,16 @@ export default function App() {
                 ))}
               </div>
             )}
-            <Panel params={params} onChange={setParams} />
+            <Panel
+              params={params}
+              baseTemplateId={baseTemplateId}
+              onChange={commitParams}
+              onSelectTemplate={selectTemplate}
+              onResetTemplate={() => {
+                const template = templateById(baseTemplateId);
+                if (template) setParams(template.params);
+              }}
+            />
           </div>
         </aside>
       </div>
@@ -249,7 +283,12 @@ export default function App() {
           if (!file) return;
           void file.text().then((text) => {
             try {
-              setParams(paramsFromJson(text));
+              const next = paramsFromJson(text);
+              const hinted = templateIdFromJson(text);
+              setParams(next);
+              setBaseTemplateId(
+                matchingTemplate(next)?.id ?? templateById(hinted)?.id ?? "cherry-1u-mx",
+              );
               setToast("パラメータを読み込みました");
             } catch {
               setToast("JSONを読めませんでした");

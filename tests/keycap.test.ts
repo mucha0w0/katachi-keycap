@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Manifold, ManifoldToplevel, Vec3 } from "manifold-3d";
 import { buildKeycap } from "../lib/keycap/geometry";
+import { KEYCAP_TEMPLATES, matchingTemplate, paramsMatch } from "../lib/keycap/templates";
 import {
   applyProfile,
   applyStem,
@@ -237,6 +238,31 @@ describe("parameters change the solid", () => {
     expect(build(wide).stabSpacing).toBe(100);
     expect(build(applyUnit(defaultParams(), 2)).stabSpacing).toBe(23.8);
     expect(build(defaultParams()).stabSpacing).toBeNull();
+  });
+});
+
+describe("templates", () => {
+  it("uses Cherry 1U MX as the default kit", () => {
+    const cherry = KEYCAP_TEMPLATES.find((template) => template.id === "cherry-1u-mx");
+    expect(cherry).toBeTruthy();
+    expect(paramsMatch(cherry!.params, defaultParams())).toBe(true);
+    expect(matchingTemplate(defaultParams())?.id).toBe("cherry-1u-mx");
+    expect(matchingTemplate({ ...defaultParams(), height: 10 })).toBeUndefined();
+  });
+
+  it.each(KEYCAP_TEMPLATES)("$label exports a watertight STL", (template) => {
+    const font = !template.params.legend.trim()
+      ? null
+      : template.params.fontId === "sawarabi"
+        ? sawarabi
+        : lato;
+    const result = build(template.params, font);
+    const stl = readBinaryStl(meshToBinaryStl(result.mesh));
+    const report = analyzeManifoldMesh(stl.positions, stl.indices);
+    expect(result.components, template.id).toBe(1);
+    expect(report.watertight, template.id).toBe(true);
+    expect(report.volume).toBeGreaterThan(100);
+    expect(result.warnings.filter((warning) => warning.includes("分かれ"))).toEqual([]);
   });
 });
 
