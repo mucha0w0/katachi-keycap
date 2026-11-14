@@ -9,7 +9,7 @@ export function getManifold(): Promise<ManifoldToplevel> {
       const wasm =
         typeof window === "undefined"
           ? await Module()
-          : await Module({ locateFile: () => "/manifold.wasm" });
+          : await Module({ locateFile: () => `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/manifold.wasm` });
       wasm.setup();
       wasm.setCircularSegments(256);
       wasm.setMinCircularEdgeLength(0.01);

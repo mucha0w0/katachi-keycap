@@ -26,7 +26,7 @@ export function fontFromBuffer(buffer: ArrayBuffer): LegendFont {
 export function loadFont(id: FontId): Promise<LegendFont> {
   const existing = cache.get(id);
   if (existing) return existing;
-  const pending = fetch(`/fonts/${FONT_FILE[id]}`)
+  const pending = fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/fonts/${FONT_FILE[id]}`)
     .then((res) => {
       if (!res.ok) throw new Error(`フォントを読み込めませんでした (${id})`);
       return res.arrayBuffer();
