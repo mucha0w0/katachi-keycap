@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-ui), "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --font-mono: var(--font-mono-face), ui-monospace, monospace;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #12110e;
+  color: #f4efe6;
+  font-family: var(--font-ui), "Hiragino Sans", "Noto Sans JP", sans-serif;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+.stage {
+  background:
+    radial-gradient(ellipse at 50% 38%, rgba(255, 196, 150, 0.09), transparent 42%),
+    linear-gradient(180deg, #1a1713 0%, #0e0d0b 100%);
+}
+
+input[type="number"] {
+  appearance: textfield;
+}
+
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  opacity: 0.45;
+}
