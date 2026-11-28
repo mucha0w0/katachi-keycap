@@ -196,8 +196,12 @@ export function templateById(id: string | null | undefined): KeycapTemplate | un
   return TEMPLATE_INDEX.get(id);
 }
 
+const TEMPLATE_IGNORED = new Set<keyof KeycapParams>(["previewColor", "meshQuality"]);
+
 export function paramsMatch(a: KeycapParams, b: KeycapParams): boolean {
-  return (Object.keys(a) as (keyof KeycapParams)[]).every((key) => a[key] === b[key]);
+  return (Object.keys(a) as (keyof KeycapParams)[]).every(
+    (key) => TEMPLATE_IGNORED.has(key) || a[key] === b[key],
+  );
 }
 
 export function matchingTemplate(params: KeycapParams): KeycapTemplate | undefined {

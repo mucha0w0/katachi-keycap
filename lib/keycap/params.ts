@@ -188,7 +188,7 @@ export const PREVIEW_COLORS = [
   { id: "green", label: "緑", value: "#1d6a49" },
 ] as const;
 
-export const UNIT_SHORTCUTS = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.75, 6.25, 7] as const;
+export const UNIT_SHORTCUTS = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.75, 3, 4, 6, 6.25, 7, 8] as const;
 
 const STAB_TABLE: ReadonlyArray<readonly [number, number]> = [
   [2, 23.8],

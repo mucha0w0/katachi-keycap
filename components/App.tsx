@@ -1,13 +1,22 @@
 "use client";
 
-import { Download, FolderOpen, RotateCcw, Save, Share2 } from "lucide-react";
+import { Download, FolderOpen, Redo2, Save, Share2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Panel } from "@/components/Panel";
-import { Preview } from "@/components/Preview";
+import { Preview, type CameraView } from "@/components/Preview";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { BuildResult } from "@/lib/keycap/geometry";
 import { buildKeycap } from "@/lib/keycap/geometry";
+import {
+  dragContinues,
+  pushHistory,
+  redoHistory,
+  resetGesture,
+  undoHistory,
+  type EditorSnapshot,
+  type HistoryState,
+} from "@/lib/keycap/history";
 import {
   defaultParams,
   jsonFilename,
@@ -15,6 +24,7 @@ import {
   paramsFromQuery,
   paramsToJson,
   paramsToQuery,
+  PREVIEW_COLORS,
   stlFilename,
   templateIdFromJson,
   type KeycapParams,
@@ -28,15 +38,35 @@ function formatMm(value: number) {
   return value.toFixed(2);
 }
 
-function bootParams(): KeycapParams {
-  if (typeof window === "undefined") return defaultParams();
-  return paramsFromQuery(window.location.search) ?? defaultParams();
+const STORAGE_KEY = "katachi.editor.v1";
+
+const VIEWS: Array<{ id: CameraView; label: string; tip: string }> = [
+  { id: "iso", label: "斜", tip: "斜め" },
+  { id: "top", label: "上", tip: "上面" },
+  { id: "side", label: "横", tip: "側面" },
+  { id: "bottom", label: "下", tip: "底面" },
+];
+
+function templateIdFor(params: KeycapParams, hinted?: string | null): string {
+  return matchingTemplate(params)?.id ?? templateById(hinted)?.id ?? "cherry-1u-mx";
 }
 
-function bootTemplateId(params: KeycapParams): string {
-  if (typeof window === "undefined") return "cherry-1u-mx";
-  const hinted = new URLSearchParams(window.location.search).get("tpl");
-  return matchingTemplate(params)?.id ?? templateById(hinted)?.id ?? "cherry-1u-mx";
+function bootSnapshot(): EditorSnapshot {
+  const fresh = { params: defaultParams(), templateId: "cherry-1u-mx" };
+  if (typeof window === "undefined") return fresh;
+  const fromQuery = paramsFromQuery(window.location.search);
+  if (fromQuery) {
+    const hinted = new URLSearchParams(window.location.search).get("tpl");
+    return { params: fromQuery, templateId: templateIdFor(fromQuery, hinted) };
+  }
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return fresh;
+    const params = paramsFromJson(raw);
+    return { params, templateId: templateIdFor(params, templateIdFromJson(raw)) };
+  } catch {
+    return fresh;
+  }
 }
 
 function Tip({ label, children }: { label: string; children: ReactNode }) {
@@ -49,17 +79,29 @@ function Tip({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export default function App() {
-  const [params, setParams] = useState<KeycapParams>(bootParams);
-  const [baseTemplateId, setBaseTemplateId] = useState(() => bootTemplateId(bootParams()));
+  const [history, setHistory] = useState<HistoryState>(() => ({
+    past: [],
+    present: bootSnapshot(),
+    future: [],
+  }));
+  const params = history.present.params;
+  const baseTemplateId = history.present.templateId;
   const [result, setResult] = useState<BuildResult | null>(null);
   const [building, setBuilding] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [wire, setWire] = useState(false);
   const [cameraNonce, setCameraNonce] = useState(0);
+  const [view, setView] = useState<CameraView>("iso");
   const [toast, setToast] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, paramsToJson(params, baseTemplateId));
+    } catch {
+      // Storage can be unavailable. The URL still holds the current spec.
+    }
     const query = new URLSearchParams(paramsToQuery(params));
     query.set("tpl", baseTemplateId);
     const next = `${window.location.pathname}?${query.toString()}`;
@@ -101,6 +143,32 @@ export default function App() {
     const timer = window.setTimeout(() => setToast(null), 2200);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        target.closest("input, textarea, select, [contenteditable='true']")
+      ) {
+        return;
+      }
+      if (!(event.metaKey || event.ctrlKey)) return;
+      const key = event.key.toLowerCase();
+      if (key === "z" && !event.shiftKey) {
+        event.preventDefault();
+        resetGesture();
+        setHistory((state) => undoHistory(state));
+      } else if ((key === "z" && event.shiftKey) || key === "y") {
+        event.preventDefault();
+        resetGesture();
+        setHistory((state) => redoHistory(state));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const bbox = result?.bbox;
   const size = bbox
@@ -145,17 +213,52 @@ export default function App() {
     }
   };
 
-  const commitParams = (next: KeycapParams) => {
-    setParams(next);
-    const match = matchingTemplate(next);
-    if (match) setBaseTemplateId(match.id);
+  const commit = (next: KeycapParams, opts?: { coalesce?: boolean; templateId?: string }) => {
+    const drag = dragContinues(Boolean(opts?.coalesce));
+    const explicit = opts?.templateId;
+    setHistory((state) =>
+      pushHistory(
+        state,
+        {
+          params: next,
+          templateId: explicit ?? matchingTemplate(next)?.id ?? state.present.templateId,
+        },
+        drag,
+      ),
+    );
+  };
+
+  const scrollPanelToTop = () => {
+    scrollerRef.current?.scrollTo({ top: 0 });
   };
 
   const selectTemplate = (id: string) => {
     const template = templateById(id);
     if (!template) return;
-    setParams(template.params);
-    setBaseTemplateId(template.id);
+    commit(template.params, { templateId: template.id });
+    scrollPanelToTop();
+  };
+
+  const resetTemplate = () => {
+    const template = templateById(baseTemplateId);
+    if (!template) return;
+    commit(template.params, { templateId: template.id });
+    scrollPanelToTop();
+  };
+
+  const undo = () => {
+    resetGesture();
+    setHistory((state) => undoHistory(state));
+  };
+
+  const redo = () => {
+    resetGesture();
+    setHistory((state) => redoHistory(state));
+  };
+
+  const showView = (next: CameraView) => {
+    setView(next);
+    setCameraNonce((value) => value + 1);
   };
 
   return (
@@ -164,6 +267,16 @@ export default function App() {
         <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-2 md:h-10 md:px-3">
           <p className="min-w-0 truncate text-[13px]">カタチ</p>
           <div className="flex shrink-0 items-center gap-1">
+            <Tip label="元に戻す">
+              <Button variant="ghost" size="icon" aria-label="元に戻す" disabled={history.past.length === 0} onClick={undo}>
+                <Undo2 className="size-4" />
+              </Button>
+            </Tip>
+            <Tip label="やり直す">
+              <Button variant="ghost" size="icon" aria-label="やり直す" disabled={history.future.length === 0} onClick={redo}>
+                <Redo2 className="size-4" />
+              </Button>
+            </Tip>
             <Tip label="JSONを保存">
               <Button variant="ghost" size="icon" aria-label="JSONを保存" onClick={saveJson}>
                 <Save className="size-4" />
@@ -201,26 +314,31 @@ export default function App() {
               distance={distance}
               lookY={lookY}
               nonce={cameraNonce}
+              view={view}
             />
             <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2">
-              <p className="rounded-sm border border-border bg-background px-2 py-1 text-[11px] text-secondary">
+              <p className="max-w-[42%] rounded-sm border border-border bg-background px-2 py-1 text-[11px] text-secondary">
                 <span className="hint-fine">ドラッグで回転 · スクロールで拡大</span>
                 <span className="hint-coarse">ドラッグで回転 · ピンチで拡大</span>
               </p>
-              <div className="pointer-events-auto flex gap-1">
+              <div className="pointer-events-auto flex flex-wrap justify-end gap-1">
+                {VIEWS.map((item) => (
+                  <Tip key={item.id} label={item.tip}>
+                    <Button
+                      variant={view === item.id ? "default" : "soft"}
+                      size="sm"
+                      className="px-2"
+                      aria-label={item.tip}
+                      aria-pressed={view === item.id}
+                      onClick={() => showView(item.id)}
+                    >
+                      {item.label}
+                    </Button>
+                  </Tip>
+                ))}
                 <Tip label={wire ? "面で表示" : "ワイヤーフレーム"}>
                   <Button variant="soft" size="sm" onClick={() => setWire((value) => !value)}>
                     {wire ? "面" : "線"}
-                  </Button>
-                </Tip>
-                <Tip label="視点を戻す">
-                  <Button
-                    variant="soft"
-                    size="icon"
-                    aria-label="視点を戻す"
-                    onClick={() => setCameraNonce((value) => value + 1)}
-                  >
-                    <RotateCcw className="size-3.5" />
                   </Button>
                 </Tip>
               </div>
@@ -241,17 +359,29 @@ export default function App() {
                   <p className="text-muted">計算中</p>
                 )}
               </div>
+              <div className="pointer-events-auto flex gap-1 rounded-sm border border-border bg-background p-1">
+                {PREVIEW_COLORS.map((swatch) => (
+                  <Tip key={swatch.id} label={swatch.label}>
+                    <button
+                      type="button"
+                      aria-label={swatch.label}
+                      aria-pressed={params.previewColor === swatch.value}
+                      onClick={() => commit({ ...params, previewColor: swatch.value })}
+                      className={`size-5 rounded-full border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                        params.previewColor === swatch.value
+                          ? "border-accent ring-2 ring-accent/50"
+                          : "border-border-strong"
+                      }`}
+                      style={{ background: swatch.value }}
+                    />
+                  </Tip>
+                ))}
+              </div>
             </div>
           </div>
 
           <aside className="flex min-h-0 min-w-0 flex-col border-t border-border bg-panel md:border-t-0 md:border-l">
-            <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">
-              <p className="text-[12px] text-muted">仕様</p>
-              <Button variant="ghost" size="sm" className="text-muted" onClick={() => selectTemplate("cherry-1u-mx")}>
-                初期値
-              </Button>
-            </div>
-            <div className="panel-scroll min-h-0 flex-1 overflow-y-auto">
+            <div ref={scrollerRef} className="panel-scroll min-h-0 flex-1 overflow-y-auto">
               {error || (result?.warnings.length ?? 0) > 0 ? (
                 <div className="space-y-1 border-b border-border bg-warning px-3 py-2 text-[12px] leading-snug text-warning-foreground">
                   {error ? <p>{error}</p> : null}
@@ -263,12 +393,9 @@ export default function App() {
               <Panel
                 params={params}
                 baseTemplateId={baseTemplateId}
-                onChange={commitParams}
+                onChange={(next, coalesce) => commit(next, { coalesce })}
                 onSelectTemplate={selectTemplate}
-                onResetTemplate={() => {
-                  const template = templateById(baseTemplateId);
-                  if (template) setParams(template.params);
-                }}
+                onResetTemplate={resetTemplate}
               />
             </div>
           </aside>
@@ -289,10 +416,8 @@ export default function App() {
               try {
                 const next = paramsFromJson(text);
                 const hinted = templateIdFromJson(text);
-                setParams(next);
-                setBaseTemplateId(
-                  matchingTemplate(next)?.id ?? templateById(hinted)?.id ?? "cherry-1u-mx",
-                );
+                commit(next, { templateId: templateIdFor(next, hinted) });
+                scrollPanelToTop();
                 setToast("パラメータを読み込みました");
               } catch {
                 setToast("JSONを読めませんでした");

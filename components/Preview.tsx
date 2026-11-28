@@ -72,14 +72,18 @@ function useStudioEnv() {
   return texture;
 }
 
+export type CameraView = "iso" | "top" | "side" | "bottom";
+
 function Frame({
   distance,
   lookY,
   nonce,
+  view,
 }: {
   distance: number;
   lookY: number;
   nonce: number;
+  view: CameraView;
 }) {
   const get = useThree((state) => state.get);
   const controlsReady = useThree((state) => Boolean(state.controls));
@@ -91,13 +95,25 @@ function Frame({
       target: THREE.Vector3;
       update: () => void;
     } | null;
-    camera.position.set(distance * 0.9, distance * 0.36, distance * 0.62);
-    camera.lookAt(0, lookY, 0);
+    const target = new THREE.Vector3(0, lookY, 0);
+    camera.up.set(0, 1, 0);
+    if (view === "top") {
+      camera.up.set(0, 0, -1);
+      camera.position.set(0, lookY + distance, 0.02);
+    } else if (view === "side") {
+      camera.position.set(distance, lookY, 0);
+    } else if (view === "bottom") {
+      target.set(0, 1.2, 0);
+      camera.position.set(0, -distance * 0.55, distance * 0.34);
+    } else {
+      camera.position.set(distance * 0.9, distance * 0.36, distance * 0.62);
+    }
+    camera.lookAt(target);
     if (controls?.target) {
-      controls.target.set(0, lookY, 0);
+      controls.target.copy(target);
       controls.update();
     }
-  }, [distance, lookY, nonce, controlsReady, get]);
+  }, [distance, lookY, nonce, view, controlsReady, get]);
 
   return null;
 }
@@ -109,6 +125,7 @@ export function Preview({
   distance,
   lookY,
   nonce,
+  view,
 }: {
   mesh: IndexedMesh | null;
   color: string;
@@ -116,6 +133,7 @@ export function Preview({
   distance: number;
   lookY: number;
   nonce: number;
+  view: CameraView;
 }) {
   const gridCell = useMemo(() => cssVar("--stage-grid", "#2e2e2e"), []);
   const gridSection = useMemo(() => cssVar("--stage-grid-strong", "#4a4a4a"), []);
@@ -146,7 +164,7 @@ export function Preview({
       />
       {mesh ? <KeycapMesh mesh={mesh} color={color} wire={wire} /> : null}
       <OrbitControls makeDefault enableDamping dampingFactor={0.08} minPolarAngle={0.05} maxPolarAngle={Math.PI - 0.08} />
-      <Frame distance={distance} lookY={lookY} nonce={nonce} />
+      <Frame distance={distance} lookY={lookY} nonce={nonce} view={view} />
     </Canvas>
   );
 }

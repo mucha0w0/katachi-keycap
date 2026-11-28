@@ -1,11 +1,11 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
 import { Slider } from "@/components/ui/slider";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   applyProfile,
   applyStem,
@@ -14,7 +14,6 @@ import {
   FONT_IDS,
   FONT_LABEL,
   HOMING_MARKS,
-  PREVIEW_COLORS,
   PROFILE_LABEL,
   PROFILES,
   rangeOf,
@@ -189,7 +188,7 @@ function NumField({
   max: number;
   step: number;
   hint?: string;
-  onValue: (value: number) => void;
+  onValue: (value: number, coalesce?: boolean) => void;
 }) {
   const id = `field-${label}`;
   return (
@@ -208,7 +207,7 @@ function NumField({
           max={max}
           step={step}
           value={[value]}
-          onValueChange={([next]) => onValue(snap(next, step, min, max))}
+          onValueChange={([next]) => onValue(snap(next, step, min, max), true)}
         />
         <input
           id={id}
@@ -220,7 +219,7 @@ function NumField({
           value={value}
           onChange={(event) => {
             const next = event.target.valueAsNumber;
-            if (Number.isFinite(next)) onValue(snap(next, step, min, max));
+            if (Number.isFinite(next)) onValue(snap(next, step, min, max), true);
           }}
           name={id}
           className="h-8 w-full rounded-sm border border-border bg-sunken px-1.5 text-right font-mono text-base text-foreground tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent md:h-7 md:text-xs"
@@ -241,17 +240,18 @@ export function Panel({
 }: {
   params: KeycapParams;
   baseTemplateId: string;
-  onChange: (params: KeycapParams) => void;
+  onChange: (params: KeycapParams, coalesce?: boolean) => void;
   onSelectTemplate: (id: string) => void;
   onResetTemplate: () => void;
 }) {
-  const setNum = (key: NumericParam, value: number) => {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const setNum = (key: NumericParam, value: number, coalesce?: boolean) => {
     if (key === "unit") {
-      onChange(applyUnit(params, value));
+      onChange(applyUnit(params, value), coalesce);
       return;
     }
     const [min, max] = rangeOf(key);
-    onChange({ ...params, [key]: snap(value, STEPS[key], min, max) });
+    onChange({ ...params, [key]: snap(value, STEPS[key], min, max) }, coalesce);
   };
 
   const field = (key: NumericParam, label: string, unit: string, hint?: string) => {
@@ -265,7 +265,7 @@ export function Panel({
         max={max}
         step={STEPS[key]}
         hint={hint}
-        onValue={(value) => setNum(key, value)}
+        onValue={(value, coalesce) => setNum(key, value, coalesce)}
       />
     );
   };
@@ -285,20 +285,8 @@ export function Panel({
 
   return (
     <div>
-      <div className="sticky top-0 z-10 border-b border-border bg-panel px-3 py-2">
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <p className="text-[12px] text-secondary">テンプレート</p>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="text-muted"
-            disabled={!diverged}
-            onClick={onResetTemplate}
-          >
-            テンプレートに戻す
-          </Button>
-        </div>
+      <div className="sticky top-0 z-10 flex items-center gap-1.5 border-b border-border bg-panel px-2 py-1.5">
+        <div className="min-w-0 flex-1">
         <Select
           value={selectValue}
           onValueChange={(id) => {
@@ -306,7 +294,7 @@ export function Panel({
             onSelectTemplate(id);
           }}
         >
-          <SelectTrigger label="テンプレート" className="[&>span]:line-clamp-2" />
+          <SelectTrigger label="テンプレート" className="min-h-8 [&>span]:truncate" />
           <SelectContent>
             {diverged ? (
               <SelectItem value={CUSTOM_VALUE}>{customTemplateLabel(base)}</SelectItem>
@@ -322,6 +310,18 @@ export function Panel({
             ))}
           </SelectContent>
         </Select>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="shrink-0 px-2 text-muted"
+          disabled={!diverged}
+          aria-label="テンプレートに戻す"
+          onClick={onResetTemplate}
+        >
+          戻す
+        </Button>
       </div>
       <Section title="形状">
         <div className="flex items-start gap-1.5">
@@ -357,23 +357,16 @@ export function Panel({
               <Choice
                 key={style}
                 active={params.shellStyle === style}
-                onClick={() => onChange({ ...params, shellStyle: style })}
+                onClick={() => {
+                  onChange({ ...params, shellStyle: style });
+                  if (style === "flanged") setDetailsOpen(true);
+                }}
               >
                 {SHELL_LABEL[style]}
               </Choice>
             ))}
           </div>
         </div>
-        {params.shellStyle === "flanged" ? (
-          <>
-            {field("flangeHeight", "フランジ高さ", "mm")}
-            <div className="grid grid-cols-2 gap-2">
-              {field("flangeOverhangX", "張り出し 左右", "mm")}
-              {field("flangeOverhangY", "張り出し 前後", "mm")}
-            </div>
-            {field("flangeCornerRadius", "フランジの角R", "mm")}
-          </>
-        ) : null}
         <div>
           <FieldLabel
             hint={`1U = ${PITCH_MM}mm ピッチ。Uを変えても側面のすき間は維持されます。2U以上ではスタビライザー軸を追加します。`}
@@ -394,12 +387,6 @@ export function Panel({
           </div>
         </div>
         {field("unit", "自由サイズ", "U")}
-        <div className="grid grid-cols-2 gap-2">
-          {field("bottomWidth", "底面の幅", "mm")}
-          {field("bottomDepth", "底面の奥行き", "mm")}
-          {field("topWidth", "上面の幅", "mm")}
-          {field("topDepth", "上面の奥行き", "mm")}
-        </div>
         <div>
           <FieldLabel>ディッシュ</FieldLabel>
           <div className="flex flex-wrap gap-1">
@@ -414,19 +401,7 @@ export function Panel({
             ))}
           </div>
         </div>
-        {field("topTilt", "上面の傾斜", "度")}
-        {field("dishDepth", "ディッシュ深さ", "mm")}
         {field("height", "高さ", "mm")}
-        {field("topSurfaceOffset", "上面オフセット", "mm")}
-        <div className="grid grid-cols-2 gap-2">
-          {field("topCornerRadius", "上面の角R", "mm")}
-          {field(
-            "bottomCornerRadius",
-            params.shellStyle === "flanged" ? "上段の下角R" : "底面の角R",
-            "mm",
-          )}
-        </div>
-        {field("wallThickness", "壁厚", "mm")}
       </Section>
 
       <Section title="ステム">
@@ -444,14 +419,6 @@ export function Panel({
           </div>
           <Hint label="ステムの補足" text={stemHint} />
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          {field("stemCrossWidth", alps ? "ステム壁厚" : "十字の腕幅", "mm")}
-          {field("stemCrossLength", alps ? "外形の長さ" : "十字の長さ", "mm")}
-          {field("stemOuterDiameter", alps ? "外形の幅" : "外径", "mm")}
-          {field("stemClearance", "クリアランス", "mm")}
-        </div>
-        {field("stemLength", "ステム長さ", "mm")}
-        {field("stemLengthOffset", "長さオフセット", "mm")}
         {spacing ? (
           <p className="font-mono text-[11px] text-secondary tabular-nums">
             スタビライザー {spacing.toFixed(2)} mm
@@ -502,38 +469,6 @@ export function Panel({
             </SelectContent>
           </Select>
         </div>
-        {field("textSize", "文字サイズ", "mm")}
-        {field("engraveDepth", "彫り深さ", "mm")}
-        <div className="grid grid-cols-2 gap-2">
-          {field("legendX", "左右オフセット", "mm")}
-          {field("legendY", "前後オフセット", "mm", "正の値は奥側です。")}
-        </div>
-      </Section>
-
-      <Section
-        title="その他"
-        hintLabel="造形の補足"
-        hint="STL はスカート底面が下です。そのままベッドに置きます。ステムは天面の内側に下がります。ディッシュが深いときは天面のオーバーハングに注意します。"
-      >
-        <div>
-          <FieldLabel
-            hint="弦の誤差は速い 0.05mm、標準 0.02mm、精細 0.01mm。プレビューと STL は同じメッシュです。"
-            hintLabel="メッシュ品質の補足"
-          >
-            メッシュ品質
-          </FieldLabel>
-          <div className="flex flex-wrap gap-1">
-            {MESH_QUALITIES.map((quality) => (
-              <Choice
-                key={quality}
-                active={params.meshQuality === quality}
-                onClick={() => onChange({ ...params, meshQuality: quality })}
-              >
-                {QUALITY_LABEL[quality]}
-              </Choice>
-            ))}
-          </div>
-        </div>
         <div>
           <FieldLabel>ホーミング</FieldLabel>
           <div className="flex flex-wrap gap-1">
@@ -548,31 +483,92 @@ export function Panel({
             ))}
           </div>
         </div>
-        <div>
-          <FieldLabel>プレビュー色</FieldLabel>
-          <div className="flex flex-wrap gap-1.5">
-            {PREVIEW_COLORS.map((swatch) => (
-              <Tooltip key={swatch.id}>
-                <TooltipTrigger>
-                  <button
-                    type="button"
-                    aria-label={swatch.label}
-                    aria-pressed={params.previewColor === swatch.value}
-                    onClick={() => onChange({ ...params, previewColor: swatch.value })}
-                    className={`size-6 rounded-full border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                      params.previewColor === swatch.value
-                        ? "border-accent ring-2 ring-accent/50"
-                        : "border-border-strong"
-                    }`}
-                    style={{ background: swatch.value }}
-                  />
-                </TooltipTrigger>
-                <TooltipContent>{swatch.label}</TooltipContent>
-              </Tooltip>
-            ))}
-          </div>
-        </div>
       </Section>
+
+      <section className="border-b border-border">
+        <div className="flex items-center gap-1.5 px-3 py-1.5">
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 items-center justify-between text-left text-[12px] text-foreground"
+            aria-expanded={detailsOpen}
+            onClick={() => setDetailsOpen((open) => !open)}
+          >
+            詳細
+            <ChevronDown
+              className={`size-3.5 text-muted ${detailsOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+          <Hint
+            label="造形の補足"
+            text="STL はスカート底面が下です。そのままベッドに置きます。ステムは天面の内側に下がります。ディッシュが深いときは天面のオーバーハングに注意します。"
+          />
+        </div>
+        {detailsOpen ? (
+          <div className="space-y-2.5 px-3 pb-3">
+            {params.shellStyle === "flanged" ? (
+              <>
+                {field("flangeHeight", "フランジ高さ", "mm")}
+                <div className="grid grid-cols-2 gap-2">
+                  {field("flangeOverhangX", "張り出し 左右", "mm")}
+                  {field("flangeOverhangY", "張り出し 前後", "mm")}
+                </div>
+                {field("flangeCornerRadius", "フランジの角R", "mm")}
+              </>
+            ) : null}
+            <div className="grid grid-cols-2 gap-2">
+              {field("bottomWidth", "底面の幅", "mm")}
+              {field("bottomDepth", "底面の奥行き", "mm")}
+              {field("topWidth", "上面の幅", "mm")}
+              {field("topDepth", "上面の奥行き", "mm")}
+            </div>
+            {field("topTilt", "上面の傾斜", "度")}
+            {field("dishDepth", "ディッシュ深さ", "mm")}
+            {field("topSurfaceOffset", "上面オフセット", "mm")}
+            <div className="grid grid-cols-2 gap-2">
+              {field("topCornerRadius", "上面の角R", "mm")}
+              {field(
+                "bottomCornerRadius",
+                params.shellStyle === "flanged" ? "上段の下角R" : "底面の角R",
+                "mm",
+              )}
+            </div>
+            {field("wallThickness", "壁厚", "mm")}
+            <div className="grid grid-cols-2 gap-2">
+              {field("stemCrossWidth", alps ? "ステム壁厚" : "十字の腕幅", "mm")}
+              {field("stemCrossLength", alps ? "外形の長さ" : "十字の長さ", "mm")}
+              {field("stemOuterDiameter", alps ? "外形の幅" : "外径", "mm")}
+              {field("stemClearance", "クリアランス", "mm")}
+            </div>
+            {field("stemLength", "ステム長さ", "mm")}
+            {field("stemLengthOffset", "長さオフセット", "mm")}
+            {field("textSize", "文字サイズ", "mm")}
+            {field("engraveDepth", "彫り深さ", "mm")}
+            <div className="grid grid-cols-2 gap-2">
+              {field("legendX", "左右オフセット", "mm")}
+              {field("legendY", "前後オフセット", "mm", "正の値は奥側です。")}
+            </div>
+            <div>
+              <FieldLabel
+                hint="弦の誤差は速い 0.05mm、標準 0.02mm、精細 0.01mm。プレビューと STL は同じメッシュです。"
+                hintLabel="メッシュ品質の補足"
+              >
+                メッシュ品質
+              </FieldLabel>
+              <div className="flex flex-wrap gap-1">
+                {MESH_QUALITIES.map((quality) => (
+                  <Choice
+                    key={quality}
+                    active={params.meshQuality === quality}
+                    onClick={() => onChange({ ...params, meshQuality: quality })}
+                  >
+                    {QUALITY_LABEL[quality]}
+                  </Choice>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }
