@@ -1,6 +1,6 @@
 import type { CrossSection, ManifoldToplevel } from "manifold-3d";
 import { parse } from "opentype.js";
-import { FONT_FILE, type FontId } from "./params";
+import { FONT_FILE, type BuiltinFontId } from "./params";
 
 export interface PathCommand {
   type: string;
@@ -17,13 +17,22 @@ export interface LegendFont {
   charToGlyph?(char: string): { unicode?: number | null; name?: string | null };
 }
 
-const cache = new Map<FontId, Promise<LegendFont>>();
+const cache = new Map<BuiltinFontId, Promise<LegendFont>>();
+let customFont: LegendFont | null = null;
 
 export function fontFromBuffer(buffer: ArrayBuffer): LegendFont {
   return parse(buffer) as unknown as LegendFont;
 }
 
-export function loadFont(id: FontId): Promise<LegendFont> {
+export function setCustomFont(font: LegendFont | null): void {
+  customFont = font;
+}
+
+export function getCustomFont(): LegendFont | null {
+  return customFont;
+}
+
+export function loadFont(id: BuiltinFontId): Promise<LegendFont> {
   const existing = cache.get(id);
   if (existing) return existing;
   const pending = fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/fonts/${FONT_FILE[id]}`)
@@ -130,6 +139,7 @@ export function textCrossSection(
   fontSize: number,
   offsetX: number,
   offsetY: number,
+  angle = 0,
 ): CrossSection | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
@@ -149,7 +159,11 @@ export function textCrossSection(
   const bounds = cs.bounds();
   const cx = (bounds.min[0] + bounds.max[0]) / 2;
   const cy = (bounds.min[1] + bounds.max[1]) / 2;
-  const moved = cs.translate([offsetX - cx, offsetY - cy]);
+  const centered = cs.translate([-cx, -cy]);
   cs.delete();
+  const turned = angle ? centered.rotate(angle) : centered;
+  if (turned !== centered) centered.delete();
+  const moved = turned.translate([offsetX, offsetY]);
+  turned.delete();
   return moved;
 }

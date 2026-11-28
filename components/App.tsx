@@ -31,7 +31,9 @@ import {
 } from "@/lib/keycap/params";
 import { matchingTemplate, templateById } from "@/lib/keycap/templates";
 import { meshToBinaryStl } from "@/lib/keycap/stl";
-import { loadFont } from "@/lib/keycap/text";
+import { meshTo3mf } from "@/lib/keycap/threemf";
+import { fontFromBuffer, getCustomFont, loadFont, setCustomFont } from "@/lib/keycap/text";
+import type { BuiltinFontId } from "@/lib/keycap/params";
 import { getManifold } from "@/lib/manifold";
 
 function formatMm(value: number) {
@@ -39,6 +41,7 @@ function formatMm(value: number) {
 }
 
 const STORAGE_KEY = "katachi.editor.v1";
+const FONT_KEY = "katachi.font.v1";
 
 const VIEWS: Array<{ id: CameraView; label: string; tip: string }> = [
   { id: "iso", label: "斜", tip: "斜め" },
@@ -92,8 +95,10 @@ export default function App() {
   const [wire, setWire] = useState(false);
   const [cameraNonce, setCameraNonce] = useState(0);
   const [view, setView] = useState<CameraView>("iso");
+  const [fontVersion, setFontVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const fontRef = useRef<HTMLInputElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -116,9 +121,26 @@ export default function App() {
       void (async () => {
         try {
           const legend = params.legend.trim();
+          if (legend && params.fontId === "custom" && !getCustomFont()) {
+            try {
+              const raw = localStorage.getItem(FONT_KEY);
+              if (raw) {
+                const binary = atob(raw);
+                const bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+                setCustomFont(fontFromBuffer(bytes.buffer));
+              }
+            } catch {
+              localStorage.removeItem(FONT_KEY);
+            }
+          }
           const [wasm, font] = await Promise.all([
             getManifold(),
-            legend ? loadFont(params.fontId) : Promise.resolve(null),
+            legend
+              ? params.fontId === "custom"
+                ? Promise.resolve(getCustomFont())
+                : loadFont(params.fontId as BuiltinFontId)
+              : Promise.resolve(null),
           ]);
           if (cancel) return;
           const next = buildKeycap(wasm, params, font);
@@ -136,7 +158,7 @@ export default function App() {
       cancel = true;
       window.clearTimeout(timer);
     };
-  }, [params]);
+  }, [params, fontVersion]);
 
   useEffect(() => {
     if (!toast) return;
@@ -182,15 +204,52 @@ export default function App() {
   const distance = Math.max(Math.round(fitSpan / 10) * 13, Math.round(params.height / 2) * 6, 58);
   const lookY = Math.max(4, Math.round(params.height / 2));
 
-  const downloadStl = () => {
-    if (!result) return;
-    const blob = new Blob([meshToBinaryStl(result.mesh)], { type: "model/stl" });
+  const downloadBlob = (data: BlobPart, name: string, type: string) => {
+    const blob = new Blob([data], { type });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = stlFilename(params);
+    link.download = name;
     link.click();
     URL.revokeObjectURL(url);
+  };
+
+  const downloadStl = () => {
+    if (!result) return;
+    downloadBlob(meshToBinaryStl(result.mesh), stlFilename(params), "model/stl");
+  };
+
+  const download3mf = () => {
+    if (!result) return;
+    const bytes = meshTo3mf(result.mesh);
+    downloadBlob(new Uint8Array(bytes).buffer, stlFilename(params).replace(/\.stl$/, ".3mf"), "model/3mf");
+  };
+
+  const uploadFont = (file: File) => {
+    if (file.size > 2_000_000) {
+      setToast("フォントは 2MB までです");
+      return;
+    }
+    void file.arrayBuffer().then((buffer) => {
+      try {
+        setCustomFont(fontFromBuffer(buffer.slice(0)));
+        const bytes = new Uint8Array(buffer);
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        }
+        try {
+          localStorage.setItem(FONT_KEY, btoa(binary));
+        } catch {
+          localStorage.removeItem(FONT_KEY);
+        }
+        if (params.fontId === "custom") setFontVersion((value) => value + 1);
+        else commit({ ...params, fontId: "custom" });
+        setToast("カスタムフォントを読み込みました");
+      } catch {
+        setToast("フォントを読めませんでした");
+      }
+    });
   };
 
   const saveJson = () => {
@@ -302,6 +361,9 @@ export default function App() {
               <span className="hidden sm:inline">STLを書き出す</span>
               <span className="sm:hidden">STL</span>
             </Button>
+            <Button variant="outline" size="sm" onClick={download3mf} disabled={!result} className="px-2">
+              3MF
+            </Button>
           </div>
         </header>
 
@@ -396,10 +458,23 @@ export default function App() {
                 onChange={(next, coalesce) => commit(next, { coalesce })}
                 onSelectTemplate={selectTemplate}
                 onResetTemplate={resetTemplate}
+                onUploadFont={() => fontRef.current?.click()}
               />
             </div>
           </aside>
         </div>
+
+        <input
+          ref={fontRef}
+          type="file"
+          accept=".ttf,.otf,font/ttf,font/otf,application/font-sfnt"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) uploadFont(file);
+          }}
+        />
 
         <input
           ref={fileRef}

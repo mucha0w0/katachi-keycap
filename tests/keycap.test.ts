@@ -6,6 +6,7 @@ import { buildKeycap } from "../lib/keycap/geometry";
 import { KEYCAP_TEMPLATES, matchingTemplate, paramsMatch } from "../lib/keycap/templates";
 import {
   applyProfile,
+  applyRow,
   applyStem,
   applyUnit,
   defaultParams,
@@ -16,6 +17,7 @@ import {
   type KeycapParams,
 } from "../lib/keycap/params";
 import { meshToBinaryStl, readBinaryStl } from "../lib/keycap/stl";
+import { meshTo3mf } from "../lib/keycap/threemf";
 import { fontFromBuffer, type LegendFont } from "../lib/keycap/text";
 import { getManifold } from "../lib/manifold";
 import { analyzeManifoldMesh } from "./mesh-check";
@@ -337,6 +339,90 @@ describe("templates", () => {
     expect(report.watertight, template.id).toBe(true);
     expect(report.volume).toBeGreaterThan(100);
     expect(result.warnings.filter((warning) => warning.includes("分かれ"))).toEqual([]);
+  });
+});
+
+function watertight(params: KeycapParams, font: LegendFont | null = null) {
+  const result = build(params, font);
+  const stl = readBinaryStl(meshToBinaryStl(result.mesh));
+  const report = analyzeManifoldMesh(stl.positions, stl.indices);
+  expect(report.watertight, result.warnings.join(" / ")).toBe(true);
+  expect(result.components).toBe(1);
+  return result;
+}
+
+describe("row sculpt", () => {
+  it("raises sculpted profiles on R1 and keeps stem and legend", () => {
+    for (const profile of ["cherry", "oem", "sa"] as const) {
+      const seeded = {
+        ...applyProfile({ ...defaultParams(), legend: "Esc", stemType: "choc" as const }, profile),
+        row: "r3" as const,
+      };
+      const home = applyRow(seeded, "r3");
+      const number = applyRow(home, "r1");
+      expect(number.height).toBeGreaterThan(home.height);
+      expect(number.topTilt).toBeGreaterThan(home.topTilt);
+      expect(number.stemType).toBe("choc");
+      expect(number.legend).toBe("Esc");
+      const homeMesh = watertight(home);
+      const numberMesh = watertight(number);
+      const homeSpan = homeMesh.bbox.max[2] - homeMesh.bbox.min[2];
+      const numberSpan = numberMesh.bbox.max[2] - numberMesh.bbox.min[2];
+      expect(numberSpan).toBeGreaterThan(homeSpan);
+    }
+    const dsa = applyProfile({ ...defaultParams(), legend: "A", stemType: "alps" as const }, "dsa");
+    const shifted = applyRow(dsa, "r1");
+    expect(shifted.height).toBe(applyRow(dsa, "r3").height);
+    expect(shifted.row).toBe("r1");
+    expect(shifted.legend).toBe("A");
+    expect(shifted.stemType).toBe("alps");
+  });
+});
+
+describe("stabilizer toggle", () => {
+  it("omits side stems when turned off", () => {
+    const wide = applyUnit(defaultParams(), 2);
+    const on = watertight(wide);
+    const off = watertight({ ...wide, stabilizers: false });
+    expect(on.stabSpacing).toBe(23.8);
+    expect(off.stabSpacing).toBeNull();
+    expect(off.volume).toBeLessThan(on.volume - 5);
+  });
+});
+
+describe("legend styles", () => {
+  it("embosses, rotates, and moves onto the front face", () => {
+    const base = { ...defaultParams(), legend: "A", fontId: "lato" as const };
+    const plain = build(defaultParams()).volume;
+    const engraved = watertight(base, lato);
+    const embossed = watertight({ ...base, legendStyle: "emboss" }, lato);
+    const front = watertight({ ...base, legendFace: "front" }, lato);
+    expect(engraved.volume).toBeLessThan(plain - 0.05);
+    expect(embossed.volume).toBeGreaterThan(plain + 0.02);
+    expect(Math.abs(front.volume - engraved.volume)).toBeGreaterThan(0.02);
+    expect(Math.abs(checksum({ ...base, legendAngle: 90 }, lato) - checksum(base, lato))).toBeGreaterThan(0.01);
+  });
+});
+
+describe("3mf export", () => {
+  it("writes a millimeter mesh", () => {
+    const result = build(defaultParams());
+    const bytes = meshTo3mf(result.mesh);
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+    const text = new TextDecoder().decode(bytes);
+    expect(text).toContain('unit="millimeter"');
+    const match = text.match(/x="(-?\d+(?:\.\d+)?)" y="(-?\d+(?:\.\d+)?)" z="(-?\d+(?:\.\d+)?)"/);
+    expect(match).toBeTruthy();
+    const x = Number(match![1]);
+    const y = Number(match![2]);
+    const z = Number(match![3]);
+    expect(x).toBeGreaterThanOrEqual(result.bbox.min[0] - 0.01);
+    expect(x).toBeLessThanOrEqual(result.bbox.max[0] + 0.01);
+    expect(y).toBeGreaterThanOrEqual(result.bbox.min[1] - 0.01);
+    expect(y).toBeLessThanOrEqual(result.bbox.max[1] + 0.01);
+    expect(z).toBeGreaterThanOrEqual(result.bbox.min[2] - 0.01);
+    expect(z).toBeLessThanOrEqual(result.bbox.max[2] + 0.01);
   });
 });
 

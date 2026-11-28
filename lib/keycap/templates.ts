@@ -1,5 +1,6 @@
 import {
   applyProfile,
+  applyRow,
   applyStem,
   applyUnit,
   defaultParams,
@@ -66,13 +67,7 @@ export const KEYCAP_TEMPLATES: KeycapTemplate[] = [
     label: "SA 1U R1",
     group: "1U",
     blurb: "数字列向けの SA。R3 より高く、傾斜も強めです。",
-    params: shape({
-      ...applyProfile(defaultParams(), "sa"),
-      height: 15.6,
-      topTilt: 16,
-      dishDepth: 1.55,
-      topSurfaceOffset: 0.3,
-    }),
+    params: applyRow(applyProfile(defaultParams(), "sa"), "r1"),
   },
   {
     id: "cherry-2u-mx",

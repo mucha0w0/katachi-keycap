@@ -6,7 +6,11 @@ export const DISH_TYPES = ["cylindrical", "spherical", "flat"] as const;
 export const HOMING_MARKS = ["none", "bar", "dot"] as const;
 export const SHELL_STYLES = ["plain", "flanged"] as const;
 export const MESH_QUALITIES = ["draft", "standard", "fine"] as const;
-export const FONT_IDS = ["sawarabi", "lato", "space-mono"] as const;
+export const BUILTIN_FONTS = ["sawarabi", "lato", "space-mono"] as const;
+export const FONT_IDS = [...BUILTIN_FONTS, "custom"] as const;
+export const ROWS = ["r1", "r2", "r3", "r4"] as const;
+export const LEGEND_STYLES = ["engrave", "emboss"] as const;
+export const LEGEND_FACES = ["top", "front"] as const;
 
 export type ProfileId = (typeof PROFILES)[number];
 export type StemType = (typeof STEM_TYPES)[number];
@@ -15,9 +19,14 @@ export type HomingMark = (typeof HOMING_MARKS)[number];
 export type ShellStyle = (typeof SHELL_STYLES)[number];
 export type MeshQuality = (typeof MESH_QUALITIES)[number];
 export type FontId = (typeof FONT_IDS)[number];
+export type BuiltinFontId = (typeof BUILTIN_FONTS)[number];
+export type RowId = (typeof ROWS)[number];
+export type LegendStyle = (typeof LEGEND_STYLES)[number];
+export type LegendFace = (typeof LEGEND_FACES)[number];
 
 export interface KeycapParams {
   profile: ProfileId;
+  row: RowId;
   unit: number;
   topTilt: number;
   dishType: DishType;
@@ -40,6 +49,7 @@ export interface KeycapParams {
   stemLengthOffset: number;
   homing: HomingMark;
   shellStyle: ShellStyle;
+  stabilizers: boolean;
   flangeHeight: number;
   flangeOverhangX: number;
   flangeOverhangY: number;
@@ -49,6 +59,9 @@ export interface KeycapParams {
   fontId: FontId;
   textSize: number;
   engraveDepth: number;
+  legendAngle: number;
+  legendStyle: LegendStyle;
+  legendFace: LegendFace;
   legendX: number;
   legendY: number;
   previewColor: string;
@@ -219,12 +232,14 @@ export function stabilizerSpacing(unit: number): number | null {
 export function defaultParams(): KeycapParams {
   return {
     profile: "cherry",
+    row: "r3",
     unit: 1,
     ...SHAPE_PRESETS.cherry,
     stemType: "mx",
     ...STEM_PRESETS.mx,
     homing: "none",
     shellStyle: "plain",
+    stabilizers: true,
     flangeHeight: 1.3,
     flangeOverhangX: 1.6,
     flangeOverhangY: 1.6,
@@ -234,21 +249,70 @@ export function defaultParams(): KeycapParams {
     fontId: "sawarabi",
     textSize: 4.2,
     engraveDepth: 0.35,
+    legendAngle: 0,
+    legendStyle: "engrave",
+    legendFace: "top",
     legendX: 0,
     legendY: 0.4,
     previewColor: PREVIEW_COLORS[0].value,
   };
 }
 
-export function applyProfile(prev: KeycapParams, profile: ProfileId): KeycapParams {
-  const preset = SHAPE_PRESETS[profile];
+const SCULPTED = ["cherry", "oem", "sa"] as const;
+type SculptedProfile = (typeof SCULPTED)[number];
+
+interface RowDelta {
+  height: number;
+  topTilt: number;
+  dishDepth: number;
+  topSurfaceOffset: number;
+}
+
+const ZERO_ROW: RowDelta = { height: 0, topTilt: 0, dishDepth: 0, topSurfaceOffset: 0 };
+
+const ROW_DELTA: Record<SculptedProfile, Record<RowId, RowDelta>> = {
+  cherry: {
+    r1: { height: 1.5, topTilt: 5, dishDepth: -0.1, topSurfaceOffset: 0.15 },
+    r2: { height: 0.7, topTilt: 2, dishDepth: 0, topSurfaceOffset: 0.05 },
+    r3: ZERO_ROW,
+    r4: { height: -0.5, topTilt: -4, dishDepth: 0, topSurfaceOffset: 0 },
+  },
+  oem: {
+    r1: { height: 1.6, topTilt: 6, dishDepth: -0.15, topSurfaceOffset: 0.15 },
+    r2: { height: 0.7, topTilt: 3, dishDepth: -0.05, topSurfaceOffset: 0.05 },
+    r3: ZERO_ROW,
+    r4: { height: -0.7, topTilt: -5, dishDepth: 0.05, topSurfaceOffset: 0 },
+  },
+  sa: {
+    r1: { height: 2.1, topTilt: 5, dishDepth: -0.3, topSurfaceOffset: 0.3 },
+    r2: { height: 1, topTilt: 2.5, dishDepth: -0.1, topSurfaceOffset: 0.15 },
+    r3: ZERO_ROW,
+    r4: { height: -0.8, topTilt: -3, dishDepth: 0.1, topSurfaceOffset: 0 },
+  },
+};
+
+export function rowAdjusts(profile: ProfileId): boolean {
+  return (SCULPTED as readonly string[]).includes(profile);
+}
+
+export function applyRow(prev: KeycapParams, row: RowId): KeycapParams {
+  const preset = SHAPE_PRESETS[prev.profile];
+  const delta = rowAdjusts(prev.profile) ? ROW_DELTA[prev.profile as SculptedProfile][row] : ZERO_ROW;
   return sanitize({
     ...prev,
-    profile,
+    row,
     ...preset,
+    height: round3(preset.height + delta.height),
+    topTilt: round3(preset.topTilt + delta.topTilt),
+    dishDepth: round3(preset.dishDepth + delta.dishDepth),
+    topSurfaceOffset: round3(preset.topSurfaceOffset + delta.topSurfaceOffset),
     bottomWidth: round3(preset.bottomWidth + (prev.unit - 1) * PITCH_MM),
     topWidth: round3(preset.topWidth + (prev.unit - 1) * PITCH_MM),
   });
+}
+
+export function applyProfile(prev: KeycapParams, profile: ProfileId): KeycapParams {
+  return applyRow({ ...prev, profile }, prev.row);
 }
 
 export function applyUnit(prev: KeycapParams, unit: number): KeycapParams {
@@ -291,6 +355,7 @@ const NUMERIC_RANGES = {
   stemLengthOffset: [-2, 4],
   textSize: [1.2, 14],
   engraveDepth: [0.05, 1.4],
+  legendAngle: [-180, 180],
   legendX: [-30, 30],
   legendY: [-20, 20],
   flangeHeight: [0.6, 4],
@@ -312,6 +377,13 @@ function clamp(n: number, min: number, max: number): number {
 
 function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
+}
+
+function flag(value: unknown, fallback: boolean): boolean {
+  if (typeof value === "boolean") return value;
+  if (value === "1" || value === "true") return true;
+  if (value === "0" || value === "false") return false;
+  return fallback;
 }
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
@@ -338,8 +410,12 @@ export function sanitize(input: Partial<KeycapParams>): KeycapParams {
     stemType: oneOf(merged.stemType, STEM_TYPES, base.stemType),
     homing: oneOf(merged.homing, HOMING_MARKS, base.homing),
     shellStyle: oneOf(merged.shellStyle, SHELL_STYLES, base.shellStyle),
+    stabilizers: flag(merged.stabilizers, base.stabilizers),
     meshQuality: oneOf(merged.meshQuality, MESH_QUALITIES, base.meshQuality),
     fontId: oneOf(merged.fontId, FONT_IDS, base.fontId),
+    legendStyle: oneOf(merged.legendStyle, LEGEND_STYLES, base.legendStyle),
+    legendFace: oneOf(merged.legendFace, LEGEND_FACES, base.legendFace),
+    row: oneOf(merged.row, ROWS, base.row),
     legend: String(merged.legend ?? "").slice(0, 32),
     previewColor: color,
   };
@@ -347,6 +423,7 @@ export function sanitize(input: Partial<KeycapParams>): KeycapParams {
 
 const SHORT: Record<keyof KeycapParams, string> = {
   profile: "p",
+  row: "rw",
   unit: "u",
   topTilt: "tt",
   dishType: "dt",
@@ -369,6 +446,7 @@ const SHORT: Record<keyof KeycapParams, string> = {
   stemLengthOffset: "slo",
   homing: "hm",
   shellStyle: "sh",
+  stabilizers: "sb",
   flangeHeight: "fh",
   flangeOverhangX: "fox",
   flangeOverhangY: "foy",
@@ -378,6 +456,9 @@ const SHORT: Record<keyof KeycapParams, string> = {
   fontId: "fn",
   textSize: "ts",
   engraveDepth: "ed",
+  legendAngle: "la",
+  legendStyle: "ls",
+  legendFace: "lf",
   legendX: "lx",
   legendY: "ly",
   previewColor: "c",
@@ -475,9 +556,10 @@ export const FONT_LABEL: Record<FontId, string> = {
   sawarabi: "さわらびゴシック",
   lato: "Lato",
   "space-mono": "Space Mono",
+  custom: "カスタム",
 };
 
-export const FONT_FILE: Record<FontId, string> = {
+export const FONT_FILE: Record<BuiltinFontId, string> = {
   sawarabi: "SawarabiGothic-Regular.ttf",
   lato: "Lato-Regular.ttf",
   "space-mono": "SpaceMono-Regular.ttf",

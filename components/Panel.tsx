@@ -8,15 +8,18 @@ import { Slider } from "@/components/ui/slider";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
 import {
   applyProfile,
+  applyRow,
   applyStem,
   applyUnit,
   DISH_TYPES,
-  FONT_IDS,
+  BUILTIN_FONTS,
   FONT_LABEL,
   HOMING_MARKS,
   PROFILE_LABEL,
   PROFILES,
   rangeOf,
+  ROWS,
+  rowAdjusts,
   PITCH_MM,
   MESH_QUALITIES,
   SHELL_STYLES,
@@ -25,6 +28,7 @@ import {
   UNIT_SHORTCUTS,
   type DishType,
   type FontId,
+  type RowId,
   type HomingMark,
   type KeycapParams,
   type NumericParam,
@@ -62,6 +66,7 @@ const STEPS: Record<NumericParam, number> = {
   engraveDepth: 0.05,
   legendX: 0.1,
   legendY: 0.1,
+  legendAngle: 1,
   flangeHeight: 0.05,
   flangeOverhangX: 0.05,
   flangeOverhangY: 0.05,
@@ -237,12 +242,14 @@ export function Panel({
   onChange,
   onSelectTemplate,
   onResetTemplate,
+  onUploadFont,
 }: {
   params: KeycapParams;
   baseTemplateId: string;
   onChange: (params: KeycapParams, coalesce?: boolean) => void;
   onSelectTemplate: (id: string) => void;
   onResetTemplate: () => void;
+  onUploadFont: () => void;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const setNum = (key: NumericParam, value: number, coalesce?: boolean) => {
@@ -343,6 +350,25 @@ export function Panel({
         </div>
         <div>
           <FieldLabel
+            hint={rowAdjusts(params.profile) ? undefined : "DSA / XDA は列で高さが変わりません。"}
+            hintLabel="列の補足"
+          >
+            列
+          </FieldLabel>
+          <div className="flex flex-wrap gap-1">
+            {ROWS.map((row) => (
+              <Choice
+                key={row}
+                active={params.row === row}
+                onClick={() => onChange(applyRow(params, row as RowId))}
+              >
+                {row.toUpperCase()}
+              </Choice>
+            ))}
+          </div>
+        </div>
+        <div>
+          <FieldLabel
             hint={
               params.shellStyle === "flanged"
                 ? "底は垂直なフランジです。その上に、張り出し分だけ内側の上段が乗ります。高さはフランジを含む全体です。"
@@ -419,10 +445,29 @@ export function Panel({
           </div>
           <Hint label="ステムの補足" text={stemHint} />
         </div>
-        {spacing ? (
-          <p className="font-mono text-[11px] text-secondary tabular-nums">
-            スタビライザー {spacing.toFixed(2)} mm
-          </p>
+        {params.unit >= 2 ? (
+          <div>
+            <FieldLabel>スタビライザー</FieldLabel>
+            <div className="flex flex-wrap gap-1">
+              <Choice
+                active={params.stabilizers}
+                onClick={() => onChange({ ...params, stabilizers: true })}
+              >
+                あり
+              </Choice>
+              <Choice
+                active={!params.stabilizers}
+                onClick={() => onChange({ ...params, stabilizers: false })}
+              >
+                なし
+              </Choice>
+            </div>
+            {params.stabilizers && spacing ? (
+              <p className="mt-1.5 font-mono text-[11px] text-secondary tabular-nums">
+                間隔 {spacing.toFixed(2)} mm
+              </p>
+            ) : null}
+          </div>
         ) : null}
       </Section>
 
@@ -454,20 +499,63 @@ export function Panel({
         </div>
         <div>
           <FieldLabel>フォント</FieldLabel>
-          <Select
-            value={params.fontId}
-            onValueChange={(fontId) => onChange({ ...params, fontId: fontId as FontId })}
-          >
-            <SelectTrigger label="フォント" />
-            <SelectContent>
-              {FONT_IDS.map((id) => (
-                <SelectItem key={id} value={id}>
-                  {FONT_LABEL[id]}
-                  {id === "sawarabi" ? "（日本語）" : id === "space-mono" ? "（等幅）" : "（欧文）"}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="flex items-center gap-1.5">
+            <div className="min-w-0 flex-1">
+              <Select
+                value={params.fontId === "custom" ? "custom" : params.fontId}
+                onValueChange={(fontId) => {
+                  if (fontId === "custom") {
+                    onUploadFont();
+                    return;
+                  }
+                  onChange({ ...params, fontId: fontId as FontId });
+                }}
+              >
+                <SelectTrigger label="フォント" />
+                <SelectContent>
+                  {BUILTIN_FONTS.map((id) => (
+                    <SelectItem key={id} value={id}>
+                      {FONT_LABEL[id]}
+                      {id === "sawarabi" ? "（日本語）" : id === "space-mono" ? "（等幅）" : "（欧文）"}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="custom">{params.fontId === "custom" ? "カスタム" : "ファイル…"}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <Button type="button" variant="outline" size="sm" onClick={onUploadFont}>
+              追加
+            </Button>
+          </div>
+        </div>
+        <div>
+          <FieldLabel>刻み方</FieldLabel>
+          <div className="flex flex-wrap gap-1">
+            <Choice
+              active={params.legendStyle === "engrave"}
+              onClick={() => onChange({ ...params, legendStyle: "engrave" })}
+            >
+              彫り
+            </Choice>
+            <Choice
+              active={params.legendStyle === "emboss"}
+              onClick={() => onChange({ ...params, legendStyle: "emboss" })}
+            >
+              盛り
+            </Choice>
+            <Choice
+              active={params.legendFace === "top"}
+              onClick={() => onChange({ ...params, legendFace: "top" })}
+            >
+              天面
+            </Choice>
+            <Choice
+              active={params.legendFace === "front"}
+              onClick={() => onChange({ ...params, legendFace: "front" })}
+            >
+              前面
+            </Choice>
+          </div>
         </div>
         <div>
           <FieldLabel>ホーミング</FieldLabel>
@@ -543,6 +631,7 @@ export function Panel({
             {field("stemLengthOffset", "長さオフセット", "mm")}
             {field("textSize", "文字サイズ", "mm")}
             {field("engraveDepth", "彫り深さ", "mm")}
+            {field("legendAngle", "回転", "度")}
             <div className="grid grid-cols-2 gap-2">
               {field("legendX", "左右オフセット", "mm")}
               {field("legendY", "前後オフセット", "mm", "正の値は奥側です。")}

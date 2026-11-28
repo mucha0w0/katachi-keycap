@@ -663,7 +663,7 @@ export function buildKeycap(
 
     let solid = bin.add(outer.subtract(cavity));
 
-    const spacing = stabilizerSpacing(params.unit);
+    const spacing = params.stabilizers ? stabilizerSpacing(params.unit) : null;
     const xs = [0, ...(spacing == null ? [] : [-spacing / 2, spacing / 2])];
     const slotWidth = params.stemCrossWidth + params.stemClearance;
     const slotLength = params.stemCrossLength + params.stemClearance;
@@ -742,21 +742,50 @@ export function buildKeycap(
         font,
         params.legend,
         params.textSize,
-        params.legendX,
-        params.legendY,
+        params.legendFace === "front" ? 0 : params.legendX,
+        params.legendFace === "front" ? 0 : params.legendY,
+        params.legendAngle,
       );
       if (!cs) {
         warnings.push("この文字はフォントから立体にできませんでした。");
       } else {
         bin.add(cs);
-        let prism = bin.add(cs.extrude(40, 0, 0, [1, 1], true).translate([0, 0, dish.H - 6]));
-        if (homingFoot) prism = bin.add(prism.subtract(homingFoot));
-        // Overlap the empty side of the dish so the cut is not coplanar with the top.
-        const band = bin.add(
-          dish.cutter(params.engraveDepth).subtract(dish.cutter(-0.06)),
-        );
-        const tool = bin.add(band.intersect(prism));
-        if (!tool.isEmpty()) solid = bin.add(solid.subtract(tool));
+        const emboss = params.legendStyle === "emboss";
+        const depth = params.engraveDepth;
+        let tool: Manifold;
+        if (params.legendFace === "front") {
+          const z = Math.min(Math.max(1.4, params.height * 0.42), params.height - 1.1);
+          const along = z / Math.max(params.height, 1);
+          const frontY = -((1 - along) * params.bottomDepth + along * params.topDepth) / 2;
+          const prism = bin.add(
+            cs
+              .extrude(14, 0, 0, [1, 1], true)
+              .rotate([-90, 0, 0])
+              .translate([params.legendX, frontY, z + params.legendY * 0.35]),
+          );
+          const y0 = emboss ? frontY - depth : frontY - 0.35;
+          const y1 = emboss ? frontY + 0.2 : frontY + depth;
+          const slab = bin.add(
+            api.Manifold.cube([90, Math.max(0.2, y1 - y0), 28], true).translate([
+              params.legendX,
+              (y0 + y1) / 2,
+              z + params.legendY * 0.35,
+            ]),
+          );
+          tool = bin.add(prism.intersect(slab));
+        } else {
+          let prism = bin.add(cs.extrude(40, 0, 0, [1, 1], true).translate([0, 0, dish.H - 6]));
+          if (homingFoot) prism = bin.add(prism.subtract(homingFoot));
+          const band = bin.add(
+            emboss
+              ? dish.cutter(0.08).subtract(dish.cutter(-depth))
+              : dish.cutter(depth).subtract(dish.cutter(-0.06)),
+          );
+          tool = bin.add(band.intersect(prism));
+        }
+        if (!tool.isEmpty()) {
+          solid = bin.add(emboss ? solid.add(tool) : solid.subtract(tool));
+        }
       }
     }
 
