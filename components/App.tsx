@@ -32,10 +32,15 @@ import { meshToBinaryStl } from "@/lib/keycap/stl";
 import { meshesTo3mf, zipFiles } from "@/lib/keycap/threemf";
 import { fontFromBuffer, getCustomFont, loadFont, setCustomFont } from "@/lib/keycap/text";
 import type { BuiltinFontId, FontId } from "@/lib/keycap/params";
+import { layoutKeys } from "@/lib/keycap/layout";
 import {
+  addKey,
   decodeShare,
+  duplicateKey,
   encodeShare,
   patchBox,
+  removeKey,
+  selectKey,
   setFromParams,
   withParams,
   type KeycapSet,
@@ -120,7 +125,6 @@ export default function App() {
   const [cameraNonce, setCameraNonce] = useState(0);
   const [view, setView] = useState<CameraView>("iso");
   const [fontVersion, setFontVersion] = useState(0);
-  const [showAll, setShowAll] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -244,8 +248,18 @@ export default function App() {
         z: bbox.max[2] - bbox.min[2],
       }
     : null;
-  const fitSpan = Math.max(params.bottomWidth, params.topWidth, params.bottomDepth) * (showAll ? editor.keys.length : 1);
-  const distance = Math.max(Math.round(fitSpan / 10) * 13, Math.round(params.height / 2) * 6, 58);
+  const keyWidth = Math.max(params.bottomWidth, params.topWidth);
+  const keyDepth = Math.max(params.bottomDepth, params.topDepth);
+  const layout = layoutKeys(Math.max(editor.keys.length, 1), keyWidth, keyDepth);
+  const fitSpan = Math.max(layout.spanX, layout.spanY, params.height);
+  // Room on the right for the add control, which sits just past the last key.
+  const distance = Math.max(
+    Math.round((layout.spanX / 2 + 18) * 2.32),
+    Math.round(layout.spanY * 1.7),
+    Math.round(fitSpan / 10) * 13,
+    Math.round(params.height / 2) * 6,
+    58,
+  );
   const lookY = Math.max(4, Math.round(params.height / 2));
 
   const downloadBlob = (data: BlobPart, name: string, type: string) => {
@@ -274,8 +288,13 @@ export default function App() {
 
   const download3mf = () => {
     if (results.length === 0) return;
-    const gap = params.bottomWidth + 4;
-    const bytes = meshesTo3mf(results.map((item, index) => ({ mesh: item.mesh, x: index * gap })));
+    const bytes = meshesTo3mf(
+      results.map((item, index) => ({
+        mesh: item.mesh,
+        x: layout.spots[index]?.x ?? 0,
+        y: layout.spots[index]?.y ?? 0,
+      })),
+    );
     downloadBlob(new Uint8Array(bytes).buffer, stlFilename(params).replace(/\.stl$/, ".3mf"), "model/3mf");
   };
 
@@ -428,21 +447,27 @@ export default function App() {
         <div className="grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(240px,42dvh)_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_400px] md:grid-rows-1">
           <div className="stage relative min-h-0 min-w-0">
             <Preview
-              mesh={result?.mesh ?? null}
+              items={results.map((item, index) => ({
+                id: editor.keys[index]?.id ?? String(index),
+                mesh: item.mesh,
+                x: layout.spots[index]?.x ?? 0,
+                y: layout.spots[index]?.y ?? 0,
+                selected: index === editor.active,
+              }))}
               color={params.previewColor}
               wire={wire}
               distance={distance}
               lookY={lookY}
               nonce={cameraNonce}
               view={view}
-              companions={
-                showAll
-                  ? results.map((item, index) => ({
-                      mesh: item.mesh,
-                      x: (index - editor.active) * (params.bottomWidth + 4),
-                    }))
-                  : undefined
-              }
+              width={keyWidth}
+              depth={keyDepth}
+              height={params.height}
+              canRemove={editor.keys.length > 1}
+              onSelect={(index) => commitSet(selectKey(editor, index))}
+              onAdd={() => commitSet(addKey(editor))}
+              onDuplicate={() => commitSet(duplicateKey(editor))}
+              onRemove={() => commitSet(removeKey(editor))}
             />
             <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2">
               <p className="max-w-[42%] rounded-sm border border-border bg-background px-2 py-1 text-[11px] text-secondary">
@@ -469,14 +494,6 @@ export default function App() {
                     {wire ? "面" : "線"}
                   </Button>
                 </Tip>
-                <Button
-                  variant={showAll ? "default" : "soft"}
-                  size="sm"
-                  aria-pressed={showAll}
-                  onClick={() => setShowAll((value) => !value)}
-                >
-                  全部
-                </Button>
               </div>
             </div>
             <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 p-2">

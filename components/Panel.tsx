@@ -3,13 +3,9 @@
 import { ChevronDown } from "lucide-react";
 import {
   addBox,
-  addKey,
-  duplicateKey,
   patchBox,
   removeBox,
-  removeKey,
   selectBox,
-  selectKey,
   setText,
   type KeycapSet,
 } from "@/lib/keycap/set";
@@ -312,42 +308,7 @@ export function Panel({
   return (
     <div>
       <div className="sticky top-0 z-10 border-b border-border bg-panel">
-        <div className="flex items-center gap-1 px-2 py-1">
-          <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
-            {editor.keys.map((key, index) => (
-              <button
-                key={key.id}
-                type="button"
-                aria-pressed={index === editor.active}
-                onClick={() => onSet(selectKey(editor, index))}
-                className={`h-6 min-w-6 shrink-0 rounded-sm border px-1.5 text-[11px] ${
-                  index === editor.active
-                    ? "border-accent bg-accent/15 text-foreground"
-                    : "border-border text-secondary"
-                }`}
-              >
-                {index + 1}
-              </button>
-            ))}
-          </div>
-          <Button type="button" variant="ghost" size="sm" className="px-1.5" onClick={() => onSet(addKey(editor))}>
-            追加
-          </Button>
-          <Button type="button" variant="ghost" size="sm" className="px-1.5" onClick={() => onSet(duplicateKey(editor))}>
-            複製
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="px-1.5"
-            disabled={editor.keys.length <= 1}
-            onClick={() => onSet(removeKey(editor))}
-          >
-            削除
-          </Button>
-        </div>
-        <div className="flex items-center gap-1.5 border-t border-border px-2 py-1.5">
+        <div className="flex items-center gap-1.5 px-2 py-1.5">
         <div className="min-w-0 flex-1">
         <Select
           value={selectValue}

@@ -103,10 +103,13 @@ export function meshTo3mf(mesh: IndexedMesh): Uint8Array {
   return meshesTo3mf([{ mesh, x: 0 }]);
 }
 
-export function meshesTo3mf(parts: Array<{ mesh: IndexedMesh; x: number }>): Uint8Array {
+export function meshesTo3mf(parts: Array<{ mesh: IndexedMesh; x: number; y?: number }>): Uint8Array {
   const objects = parts.map((part, index) => objectXml(part.mesh, index + 1)).join("");
   const items = parts
-    .map((part, index) => `<item objectid="${index + 1}" transform="1 0 0 ${num(part.x)} 0 1 0 0 0 0 1 0"/>`)
+    .map(
+      (part, index) =>
+        `<item objectid="${index + 1}" transform="1 0 0 ${num(part.x)} 0 1 0 ${num(part.y ?? 0)} 0 0 1 0"/>`,
+    )
     .join("");
   const model = `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">

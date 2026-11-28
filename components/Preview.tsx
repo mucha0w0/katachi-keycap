@@ -1,8 +1,8 @@
 "use client";
 
 import { Grid, OrbitControls } from "@react-three/drei";
-import { Canvas, useThree } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -12,12 +12,20 @@ function KeycapMesh({
   mesh,
   color,
   wire,
+  dim,
 }: {
   mesh: IndexedMesh;
   color: string;
   wire: boolean;
+  dim: boolean;
 }) {
   const envMap = useStudioEnv();
+  const shown = useMemo(() => {
+    if (!dim) return color;
+    const mixed = new THREE.Color(color);
+    mixed.lerp(new THREE.Color("#141414"), 0.55);
+    return `#${mixed.getHexString()}`;
+  }, [color, dim]);
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry();
     const stride = mesh.numProp;
@@ -42,7 +50,7 @@ function KeycapMesh({
   return (
     <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]}>
       <meshPhysicalMaterial
-        color={color}
+        color={shown}
         roughness={wire ? 1 : 0.48}
         metalness={0}
         clearcoat={wire ? 0 : 0.18}
@@ -58,6 +66,57 @@ function KeycapMesh({
 function cssVar(name: string, fallback: string) {
   if (typeof document === "undefined") return fallback;
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
+function SelectionFrame({ width, depth }: { width: number; depth: number }) {
+  const geometry = useMemo(
+    () => new THREE.BoxGeometry(width + 1.4, 0.3, depth + 1.4),
+    [width, depth],
+  );
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return (
+    <lineSegments position={[0, 0.2, 0]}>
+      <edgesGeometry args={[geometry]} />
+      <lineBasicMaterial color="#4c8bf5" />
+    </lineSegments>
+  );
+}
+
+const overlayButton =
+  "pointer-events-auto h-10 min-w-10 touch-manipulation rounded-md border border-border bg-elevated px-3 text-xs text-foreground shadow-md disabled:opacity-40";
+
+function placeOverlay(
+  node: HTMLDivElement,
+  x: number,
+  y: number,
+  viewWidth: number,
+  viewHeight: number,
+  visible: boolean,
+) {
+  const boxW = node.offsetWidth || 40;
+  const boxH = node.offsetHeight || 40;
+  const minY = boxH / 2 + 48;
+  const maxY = Math.max(minY, viewHeight - boxH / 2 - 52);
+  const cx = Math.min(viewWidth - boxW / 2 - 8, Math.max(boxW / 2 + 8, x));
+  const cy = Math.min(maxY, Math.max(minY, y));
+  node.style.transform = `translate(${cx}px, ${cy}px) translate(-50%, -50%)`;
+  node.style.visibility = visible ? "visible" : "hidden";
+}
+
+function Track({ local, node }: { local: [number, number, number]; node: HTMLDivElement }) {
+  const group = useRef<THREE.Group>(null);
+  const { camera, size } = useThree();
+  const point = useMemo(() => new THREE.Vector3(), []);
+  useFrame(() => {
+    const object = group.current;
+    if (!object || size.width < 1) return;
+    object.getWorldPosition(point);
+    point.project(camera);
+    const x = (point.x * 0.5 + 0.5) * size.width;
+    const y = (-point.y * 0.5 + 0.5) * size.height;
+    placeOverlay(node, x, y, size.width, size.height, point.z <= 1);
+  });
+  return <group ref={group} position={local} />;
 }
 
 function useStudioEnv() {
@@ -118,29 +177,96 @@ function Frame({
   return null;
 }
 
+function KeycapItem({
+  item,
+  index,
+  color,
+  wire,
+  width,
+  depth,
+  height,
+  last,
+  crowd,
+  controlsNode,
+  addNode,
+  onSelect,
+}: {
+  item: { id?: string; mesh: IndexedMesh; x: number; y: number; selected: boolean };
+  index: number;
+  color: string;
+  wire: boolean;
+  width: number;
+  depth: number;
+  height: number;
+  last: boolean;
+  crowd: boolean;
+  controlsNode: HTMLDivElement | null;
+  addNode: HTMLDivElement | null;
+  onSelect: (index: number) => void;
+}) {
+  const down = useRef<{ x: number; y: number } | null>(null);
+  return (
+    <group
+      position={[item.x, 0, -item.y]}
+      onPointerDown={(event) => {
+        down.current = { x: event.clientX, y: event.clientY };
+      }}
+      onPointerUp={(event) => {
+        if (!down.current) return;
+        const dx = event.clientX - down.current.x;
+        const dy = event.clientY - down.current.y;
+        down.current = null;
+        if (dx * dx + dy * dy <= 64) onSelect(index);
+      }}
+    >
+      <KeycapMesh mesh={item.mesh} color={color} wire={wire} dim={crowd && !item.selected} />
+      {crowd && item.selected ? <SelectionFrame width={width} depth={depth} /> : null}
+      {item.selected && controlsNode ? <Track local={[0, height + 6, 0]} node={controlsNode} /> : null}
+      {last && addNode ? <Track local={[width / 2 + 14, 4, 0]} node={addNode} /> : null}
+    </group>
+  );
+}
+
 export function Preview({
-  mesh,
+  items,
   color,
   wire,
   distance,
   lookY,
   nonce,
   view,
-  companions,
+  width,
+  depth,
+  height,
+  onSelect,
+  onAdd,
+  onDuplicate,
+  onRemove,
+  canRemove,
 }: {
-  mesh: IndexedMesh | null;
+  items: Array<{ id?: string; mesh: IndexedMesh; x: number; y: number; selected: boolean }>;
   color: string;
   wire: boolean;
   distance: number;
   lookY: number;
   nonce: number;
   view: CameraView;
-  companions?: Array<{ mesh: IndexedMesh; x: number }>;
+  width: number;
+  depth: number;
+  height: number;
+  onSelect: (index: number) => void;
+  onAdd: () => void;
+  onDuplicate: () => void;
+  onRemove: () => void;
+  canRemove: boolean;
 }) {
   const gridCell = useMemo(() => cssVar("--stage-grid", "#2e2e2e"), []);
   const gridSection = useMemo(() => cssVar("--stage-grid-strong", "#4a4a4a"), []);
+  const [controlsNode, setControlsNode] = useState<HTMLDivElement | null>(null);
+  const [addNode, setAddNode] = useState<HTMLDivElement | null>(null);
 
   return (
+    <div className="absolute inset-0">
     <Canvas
       camera={{ position: [28, 20, 34], fov: 32, near: 0.1, far: 2000 }}
       dpr={[1, 1.75]}
@@ -164,15 +290,43 @@ export function Preview({
         fadeStrength={1.4}
         infiniteGrid
       />
-      {companions
-        ? companions.map((item) => (
-            <group key={item.x} position={[item.x, 0, 0]}>
-              <KeycapMesh mesh={item.mesh} color={color} wire={wire} />
-            </group>
-          ))
-        : mesh ? <KeycapMesh mesh={mesh} color={color} wire={wire} /> : null}
+      {items.map((item, index) => (
+        <KeycapItem
+          key={item.id ?? index}
+          item={item}
+          index={index}
+          color={color}
+          wire={wire}
+          width={width}
+          depth={depth}
+          height={height}
+          last={index === items.length - 1}
+          crowd={items.length > 1}
+          controlsNode={item.selected ? controlsNode : null}
+          addNode={index === items.length - 1 ? addNode : null}
+          onSelect={onSelect}
+        />
+      ))}
       <OrbitControls makeDefault enableDamping dampingFactor={0.08} minPolarAngle={0.05} maxPolarAngle={Math.PI - 0.08} />
       <Frame distance={distance} lookY={lookY} nonce={nonce} view={view} />
     </Canvas>
+    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      <div ref={setControlsNode} className="absolute left-0 top-0 flex gap-1" style={{ visibility: "hidden" }}>
+        <button type="button" className={overlayButton} onClick={onDuplicate}>
+          複製
+        </button>
+        {canRemove ? (
+          <button type="button" className={overlayButton} onClick={onRemove}>
+            削除
+          </button>
+        ) : null}
+      </div>
+      <div ref={setAddNode} className="absolute left-0 top-0" style={{ visibility: "hidden" }}>
+        <button type="button" className={overlayButton} onClick={onAdd}>
+          追加
+        </button>
+      </div>
+    </div>
+    </div>
   );
 }
