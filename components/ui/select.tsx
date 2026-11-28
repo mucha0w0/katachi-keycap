@@ -25,14 +25,14 @@ export function SelectTrigger({ label, className }: { label: string; className?:
   return (
     <SelectPrimitive.Trigger
       className={cn(
-        "flex min-h-10 w-full items-center justify-between gap-3 rounded-xl border border-[#3a342c] bg-[#141311] px-3 py-2 text-left text-sm text-[#f4efe6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ff4d1c]",
+        "flex min-h-8 w-full items-center justify-between gap-2 rounded-md border border-border bg-sunken px-2 py-1.5 text-left text-sm text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
         className,
       )}
       aria-label={label}
     >
       <SelectPrimitive.Value />
       <SelectPrimitive.Icon>
-        <ChevronDown className="size-4 text-[#a89b8c]" />
+        <ChevronDown className="size-3.5 shrink-0 text-muted" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
@@ -42,9 +42,9 @@ export function SelectContent({ children }: { children: ReactNode }) {
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
-        className="z-50 max-h-[min(70vh,36rem)] overflow-hidden rounded-xl border border-[#3a342c] bg-[#1c1a16] text-[#f4efe6] shadow-2xl"
+        className="z-50 max-h-[min(70vh,36rem)] w-[var(--radix-select-trigger-width)] overflow-hidden rounded-md border border-border bg-elevated text-foreground shadow-md"
         position="popper"
-        sideOffset={6}
+        sideOffset={4}
       >
         <SelectPrimitive.Viewport className="max-h-[min(70vh,36rem)] overflow-y-auto p-1">
           {children}
@@ -57,7 +57,7 @@ export function SelectContent({ children }: { children: ReactNode }) {
 export function SelectGroup({ label, children }: { label: string; children: ReactNode }) {
   return (
     <SelectPrimitive.Group>
-      <SelectPrimitive.Label className="px-3 pt-2 pb-1 text-[10px] tracking-[0.18em] text-[#8d8274]">
+      <SelectPrimitive.Label className="px-2 pt-2 pb-1 text-[11px] text-muted">
         {label}
       </SelectPrimitive.Label>
       {children}
@@ -69,11 +69,11 @@ export function SelectItem({ value, children }: { value: string; children: React
   return (
     <SelectPrimitive.Item
       value={value}
-      className="relative flex cursor-pointer items-center rounded-lg py-2 pr-8 pl-3 text-sm outline-none data-[highlighted]:bg-[#2a251f]"
+      className="relative flex cursor-pointer items-center rounded-sm py-1.5 pr-7 pl-2 text-sm outline-none data-[highlighted]:bg-hover"
     >
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
       <SelectPrimitive.ItemIndicator className="absolute right-2">
-        <Check className="size-4 text-[#ff4d1c]" />
+        <Check className="size-3.5 text-accent" />
       </SelectPrimitive.ItemIndicator>
     </SelectPrimitive.Item>
   );

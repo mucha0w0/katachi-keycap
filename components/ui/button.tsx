@@ -2,23 +2,23 @@
 
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff4d1c] disabled:pointer-events-none disabled:opacity-40",
+  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-sm leading-none transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-40",
   {
     variants: {
       variant: {
-        default: "bg-[#ff4d1c] text-[#1a0904] hover:bg-[#ff6a40]",
-        ghost: "bg-transparent text-[#f4efe6] hover:bg-white/8",
-        outline: "border border-[#3a342c] bg-[#1c1a16] text-[#f4efe6] hover:border-[#ff4d1c]/70",
-        soft: "bg-[#2a251f] text-[#f4efe6] hover:bg-[#342e27]",
+        default: "bg-accent text-accent-foreground hover:bg-accent-hover",
+        ghost: "bg-transparent text-foreground hover:bg-hover",
+        outline: "border border-border bg-sunken text-foreground hover:bg-hover",
+        soft: "border border-border bg-elevated text-foreground hover:bg-hover",
       },
       size: {
-        default: "h-10 px-4",
-        sm: "h-9 px-3 text-xs",
-        icon: "h-10 w-10",
+        default: "h-8 px-3",
+        sm: "h-7 px-2 text-xs",
+        icon: "size-8",
       },
     },
     defaultVariants: {
@@ -33,9 +33,15 @@ export function Button({
   variant,
   size,
   asChild = false,
+  type,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> &
-  VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
+}: ComponentProps<"button"> & VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
   const Comp = asChild ? Slot : "button";
-  return <Comp className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+  return (
+    <Comp
+      className={cn(buttonVariants({ variant, size }), className)}
+      {...(!asChild ? { type: type ?? "button" } : {})}
+      {...props}
+    />
+  );
 }

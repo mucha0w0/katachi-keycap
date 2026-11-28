@@ -3,6 +3,50 @@
 @theme inline {
   --font-sans: var(--font-ui), "Hiragino Sans", "Noto Sans JP", sans-serif;
   --font-mono: var(--font-mono-face), ui-monospace, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-panel: var(--panel);
+  --color-sunken: var(--sunken);
+  --color-elevated: var(--elevated);
+  --color-hover: var(--hover);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-secondary: var(--secondary);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+}
+
+:root {
+  color-scheme: dark;
+  --background: #161616;
+  --foreground: #e8e8e8;
+  --panel: #1c1c1c;
+  --sunken: #111111;
+  --elevated: #2a2a2a;
+  --hover: #303030;
+  --border: #343434;
+  --border-strong: #4a4a4a;
+  --secondary: #c4c4c4;
+  --muted: #8d8d8d;
+  --faint: #6b6b6b;
+  --accent: #2563eb;
+  --accent-hover: #3b78f0;
+  --accent-foreground: #ffffff;
+  --warning: #2a2718;
+  --warning-foreground: #e4d29a;
+  --stage: #111111;
+  --stage-grid: #2e2e2e;
+  --stage-grid-strong: #4a4a4a;
 }
 
 html,
@@ -12,8 +56,8 @@ body {
 
 body {
   margin: 0;
-  background: #12110e;
-  color: #f4efe6;
+  background: var(--background);
+  color: var(--foreground);
   font-family: var(--font-ui), "Hiragino Sans", "Noto Sans JP", sans-serif;
 }
 
@@ -24,9 +68,21 @@ select {
 }
 
 .stage {
-  background:
-    radial-gradient(ellipse at 50% 38%, rgba(255, 196, 150, 0.09), transparent 42%),
-    linear-gradient(180deg, #1a1713 0%, #0e0d0b 100%);
+  background: var(--stage);
+}
+
+.hint-coarse {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .hint-fine {
+    display: none;
+  }
+
+  .hint-coarse {
+    display: inline;
+  }
 }
 
 input[type="number"] {
@@ -35,5 +91,10 @@ input[type="number"] {
 
 input[type="number"]::-webkit-outer-spin-button,
 input[type="number"]::-webkit-inner-spin-button {
-  opacity: 0.45;
+  opacity: 0.4;
+}
+
+.panel-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }

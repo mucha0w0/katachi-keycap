@@ -2,8 +2,10 @@
 
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import { Slider } from "@/components/ui/slider";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   applyProfile,
   applyStem,
@@ -28,7 +30,6 @@ import {
   type KeycapParams,
   type NumericParam,
   type MeshQuality,
-  type ProfileId,
   type ShellStyle,
 } from "@/lib/keycap/params";
 import {
@@ -68,14 +69,6 @@ const STEPS: Record<NumericParam, number> = {
   flangeCornerRadius: 0.05,
 };
 
-const PROFILE_NOTE: Record<ProfileId, string> = {
-  cherry: "円筒ディッシュの彫刻。1Uの底面は約18mmです。",
-  oem: "Cherryより背が高く、前面への傾斜が強めです。",
-  dsa: "列の差が少ない低い球面。側面はほぼ直立です。",
-  xda: "天面が広く、浅い球面の均一プロファイルです。",
-  sa: "背が高く、球面ディッシュと傾斜が強いプロファイルです。",
-};
-
 const QUALITY_LABEL: Record<MeshQuality, string> = {
   draft: "速い",
   standard: "標準",
@@ -106,6 +99,9 @@ const SAMPLES: Array<{ label: string; legend: string; fontId: FontId }> = [
   { label: "無変換", legend: "無変換", fontId: "sawarabi" },
 ];
 
+const CLEARANCE_NOTE =
+  "Bambu Lab A1 mini（0.4mm ノズル）の初期値は 0.15mm。きつければ増やし、ゆるければ減らします。";
+
 function snap(value: number, step: number, min: number, max: number) {
   const clamped = Math.min(max, Math.max(min, value));
   const snapped = Math.round(clamped / step) * step;
@@ -113,22 +109,41 @@ function snap(value: number, step: number, min: number, max: number) {
 }
 
 function Section({
-  index,
   title,
+  hint,
+  hintLabel,
   children,
 }: {
-  index: string;
   title: string;
+  hint?: string;
+  hintLabel?: string;
   children: ReactNode;
 }) {
   return (
-    <section className="border-b border-[#343028] px-4 py-4">
-      <h2 className="mb-3 flex items-baseline gap-2 text-[13px] tracking-[0.18em] text-[#a89b8c]">
-        <span className="text-[#ff4d1c]">{index}</span>
+    <section className="border-b border-border px-3 py-3">
+      <h2 className="mb-2 flex items-center gap-1.5 text-[12px] text-foreground">
         {title}
+        {hint ? <Hint label={hintLabel ?? `${title}の補足`} text={hint} /> : null}
       </h2>
-      <div className="space-y-3">{children}</div>
+      <div className="space-y-2.5">{children}</div>
     </section>
+  );
+}
+
+function FieldLabel({
+  children,
+  hint,
+  hintLabel,
+}: {
+  children: ReactNode;
+  hint?: string;
+  hintLabel?: string;
+}) {
+  return (
+    <div className="mb-1 flex min-h-5 items-center gap-1.5 text-[12px] text-secondary">
+      <span>{children}</span>
+      {hint ? <Hint label={hintLabel ?? "補足"} text={hint} /> : null}
+    </div>
   );
 }
 
@@ -146,10 +161,10 @@ function Choice({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`h-9 rounded-full px-3 text-xs tracking-wide transition-colors ${
+      className={`h-7 rounded-sm border px-2 text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
         active
-          ? "bg-[#ff4d1c] text-[#1a0904]"
-          : "bg-[#241f1a] text-[#f4efe6] hover:bg-[#322b24]"
+          ? "border-accent bg-accent/15 text-foreground"
+          : "border-border bg-sunken text-secondary hover:bg-hover hover:text-foreground"
       }`}
     >
       {children}
@@ -164,6 +179,7 @@ function NumField({
   min,
   max,
   step,
+  hint,
   onValue,
 }: {
   label: string;
@@ -172,16 +188,20 @@ function NumField({
   min: number;
   max: number;
   step: number;
+  hint?: string;
   onValue: (value: number) => void;
 }) {
   const id = `field-${label}`;
   return (
     <label htmlFor={id} className="block">
-      <span className="mb-1 flex items-baseline justify-between gap-2 text-[12px] text-[#cfc6b8]">
-        <span>{label}</span>
-        <span className="font-mono text-[10px] tracking-wider text-[#8d8274]">{unit}</span>
+      <span className="mb-1 flex min-h-5 items-center justify-between gap-2 text-[12px] text-secondary">
+        <span className="flex items-center gap-1.5">
+          <span>{label}</span>
+          {hint ? <Hint label={`${label}の補足`} text={hint} /> : null}
+        </span>
+        <span className="font-mono text-[11px] text-secondary">{unit}</span>
       </span>
-      <span className="grid grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-2">
+      <span className="grid grid-cols-[minmax(0,1fr)_5.25rem] items-center gap-2">
         <Slider
           aria-label={label}
           min={min}
@@ -202,7 +222,8 @@ function NumField({
             const next = event.target.valueAsNumber;
             if (Number.isFinite(next)) onValue(snap(next, step, min, max));
           }}
-          className="h-9 w-full rounded-lg border border-[#3a342c] bg-[#141311] px-2 text-right font-mono text-base text-[#f4efe6] tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ff4d1c] md:text-sm"
+          name={id}
+          className="h-8 w-full rounded-sm border border-border bg-sunken px-1.5 text-right font-mono text-base text-foreground tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent md:h-7 md:text-xs"
         />
       </span>
     </label>
@@ -233,7 +254,7 @@ export function Panel({
     onChange({ ...params, [key]: snap(value, STEPS[key], min, max) });
   };
 
-  const field = (key: NumericParam, label: string, unit: string) => {
+  const field = (key: NumericParam, label: string, unit: string, hint?: string) => {
     const [min, max] = rangeOf(key);
     return (
       <NumField
@@ -243,6 +264,7 @@ export function Panel({
         min={min}
         max={max}
         step={STEPS[key]}
+        hint={hint}
         onValue={(value) => setNum(key, value)}
       />
     );
@@ -252,6 +274,9 @@ export function Panel({
   const spacing = stabilizerSpacing(params.unit);
   const slotW = (params.stemCrossWidth + params.stemClearance).toFixed(2);
   const slotL = (params.stemCrossLength + params.stemClearance).toFixed(2);
+  const stemHint = alps
+    ? `角丸の筒です。壁厚とクリアランスで内穴が決まります。${CLEARANCE_NOTE}`
+    : `クリアランス込みの穴は ${slotL} × ${slotW} mm（呼び ${params.stemCrossLength.toFixed(2)} × ${params.stemCrossWidth.toFixed(2)}）。${CLEARANCE_NOTE}`;
 
   const exact = matchingTemplate(params);
   const base = templateById(baseTemplateId) ?? KEYCAP_TEMPLATES[0];
@@ -260,13 +285,14 @@ export function Panel({
 
   return (
     <div>
-      <div className="sticky top-0 z-10 border-b border-[#343028] bg-[#1a1814] px-4 py-3">
+      <div className="sticky top-0 z-10 border-b border-border bg-panel px-3 py-2">
         <div className="mb-1.5 flex items-center justify-between gap-2">
-          <p className="text-[12px] tracking-[0.16em] text-[#cfc6b8]">テンプレート</p>
+          <p className="text-[12px] text-secondary">テンプレート</p>
           <Button
             type="button"
             variant="ghost"
             size="sm"
+            className="text-muted"
             disabled={!diverged}
             onClick={onResetTemplate}
           >
@@ -296,29 +322,37 @@ export function Panel({
             ))}
           </SelectContent>
         </Select>
-        <p className="mt-2 text-[12px] leading-relaxed text-[#8d8274]">
-          {diverged ? `${customTemplateLabel(base)}。数値は手で変わっています。` : base.blurb}
-        </p>
       </div>
-      <Section index="01" title="形状">
-        <div className="flex flex-wrap gap-1.5">
-          {PROFILES.map((profile) => (
-            <Choice
-              key={profile}
-              active={params.profile === profile}
-              onClick={() => onChange(applyProfile(params, profile))}
-            >
-              {PROFILE_LABEL[profile]}
-            </Choice>
-          ))}
+      <Section title="形状">
+        <div className="flex items-start gap-1.5">
+          <div className="flex min-w-0 flex-1 flex-wrap gap-1">
+            {PROFILES.map((profile) => (
+              <Choice
+                key={profile}
+                active={params.profile === profile}
+                onClick={() => onChange(applyProfile(params, profile))}
+              >
+                {PROFILE_LABEL[profile]}
+              </Choice>
+            ))}
+          </div>
+          <Hint
+            label="プロファイルの補足"
+            text="形状だけ差し替えます。ステムと刻印は残ります。"
+          />
         </div>
-        <p className="text-[12px] leading-relaxed text-[#8d8274]">
-          {PROFILE_NOTE[params.profile]}
-          この列は形状だけ差し替え、ステムと刻印は残します。
-        </p>
         <div>
-          <p className="mb-1.5 text-[12px] text-[#cfc6b8]">外形</p>
-          <div className="flex flex-wrap gap-1.5">
+          <FieldLabel
+            hint={
+              params.shellStyle === "flanged"
+                ? "底は垂直なフランジです。その上に、張り出し分だけ内側の上段が乗ります。高さはフランジを含む全体です。"
+                : undefined
+            }
+            hintLabel="外形の補足"
+          >
+            外形
+          </FieldLabel>
+          <div className="flex flex-wrap gap-1">
             {SHELL_STYLES.map((style) => (
               <Choice
                 key={style}
@@ -332,11 +366,8 @@ export function Panel({
         </div>
         {params.shellStyle === "flanged" ? (
           <>
-            <p className="text-[12px] leading-relaxed text-[#8d8274]">
-              底面は垂直なフランジ板です。その上に、張り出し分だけ内側へ入った上段が乗り、段差が棚になります。高さはフランジを含む全体です。
-            </p>
             {field("flangeHeight", "フランジ高さ", "mm")}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2">
               {field("flangeOverhangX", "張り出し 左右", "mm")}
               {field("flangeOverhangY", "張り出し 前後", "mm")}
             </div>
@@ -344,8 +375,13 @@ export function Panel({
           </>
         ) : null}
         <div>
-          <p className="mb-1.5 text-[12px] text-[#cfc6b8]">サイズ（U）</p>
-          <div className="flex flex-wrap gap-1.5">
+          <FieldLabel
+            hint={`1U = ${PITCH_MM}mm ピッチ。Uを変えても側面のすき間は維持されます。2U以上ではスタビライザー軸を追加します。`}
+            hintLabel="サイズの補足"
+          >
+            サイズ（U）
+          </FieldLabel>
+          <div className="flex flex-wrap gap-1">
             {UNIT_SHORTCUTS.map((unit) => (
               <Choice
                 key={unit}
@@ -358,18 +394,15 @@ export function Panel({
           </div>
         </div>
         {field("unit", "自由サイズ", "U")}
-        <p className="text-[12px] leading-relaxed text-[#8d8274]">
-          1U = {PITCH_MM}mm ピッチ。Uを変えると、いまの側面すき間を保ったまま幅が伸びます。
-        </p>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-2">
           {field("bottomWidth", "底面の幅", "mm")}
           {field("bottomDepth", "底面の奥行き", "mm")}
           {field("topWidth", "上面の幅", "mm")}
           {field("topDepth", "上面の奥行き", "mm")}
         </div>
         <div>
-          <p className="mb-1.5 text-[12px] text-[#cfc6b8]">ディッシュ</p>
-          <div className="flex flex-wrap gap-1.5">
+          <FieldLabel>ディッシュ</FieldLabel>
+          <div className="flex flex-wrap gap-1">
             {DISH_TYPES.map((dish) => (
               <Choice
                 key={dish}
@@ -385,7 +418,7 @@ export function Panel({
         {field("dishDepth", "ディッシュ深さ", "mm")}
         {field("height", "高さ", "mm")}
         {field("topSurfaceOffset", "上面オフセット", "mm")}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-2">
           {field("topCornerRadius", "上面の角R", "mm")}
           {field(
             "bottomCornerRadius",
@@ -396,24 +429,22 @@ export function Panel({
         {field("wallThickness", "壁厚", "mm")}
       </Section>
 
-      <Section index="02" title="ステム">
-        <div className="flex flex-wrap gap-1.5">
-          {STEM_TYPES.map((stem) => (
-            <Choice
-              key={stem}
-              active={params.stemType === stem}
-              onClick={() => onChange(applyStem(params, stem))}
-            >
-              {stem === "mx" ? "MX" : stem === "choc" ? "Choc v1" : "Alps"}
-            </Choice>
-          ))}
+      <Section title="ステム">
+        <div className="flex items-start gap-1.5">
+          <div className="flex min-w-0 flex-1 flex-wrap gap-1">
+            {STEM_TYPES.map((stem) => (
+              <Choice
+                key={stem}
+                active={params.stemType === stem}
+                onClick={() => onChange(applyStem(params, stem))}
+              >
+                {stem === "mx" ? "MX" : stem === "choc" ? "Choc v1" : "Alps"}
+              </Choice>
+            ))}
+          </div>
+          <Hint label="ステムの補足" text={stemHint} />
         </div>
-        <p className="text-[12px] leading-relaxed text-[#8d8274]">
-          {alps
-            ? "Alpsは角丸の筒状ステムです。壁厚とクリアランスで内穴が決まります。"
-            : `十字穴の呼びは ${params.stemCrossLength.toFixed(2)} × ${params.stemCrossWidth.toFixed(2)} mm。クリアランス込みで ${slotL} × ${slotW} mm です。`}
-        </p>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-2">
           {field("stemCrossWidth", alps ? "ステム壁厚" : "十字の腕幅", "mm")}
           {field("stemCrossLength", alps ? "外形の長さ" : "十字の長さ", "mm")}
           {field("stemOuterDiameter", alps ? "外形の幅" : "外径", "mm")}
@@ -421,25 +452,27 @@ export function Panel({
         </div>
         {field("stemLength", "ステム長さ", "mm")}
         {field("stemLengthOffset", "長さオフセット", "mm")}
-        <p className="text-[12px] leading-relaxed text-[#8d8274]">
-          {spacing
-            ? `2U以上なので、スタビライザー軸を間隔 ${spacing.toFixed(2)} mm で追加します。`
-            : "2U未満です。中央のステムだけを付けます。"}
-        </p>
+        {spacing ? (
+          <p className="font-mono text-[11px] text-secondary tabular-nums">
+            スタビライザー {spacing.toFixed(2)} mm
+          </p>
+        ) : null}
       </Section>
 
-      <Section index="03" title="レジェンド">
-        <label className="block text-[12px] text-[#cfc6b8]">
+      <Section title="レジェンド">
+        <label className="block text-[12px] text-secondary">
           刻印テキスト
           <input
+            id="legend-text"
+            name="legend"
             value={params.legend}
             maxLength={32}
             placeholder="空欄なら無刻印"
             onChange={(event) => onChange({ ...params, legend: event.target.value.slice(0, 32) })}
-            className="mt-1 h-10 w-full rounded-xl border border-[#3a342c] bg-[#141311] px-3 text-base text-[#f4efe6] placeholder:text-[#6f675c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ff4d1c]"
+            className="mt-1 h-9 w-full rounded-sm border border-border bg-sunken px-2 text-base text-foreground placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
           />
         </label>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1">
           {SAMPLES.map((sample) => (
             <Choice
               key={sample.label}
@@ -453,7 +486,7 @@ export function Panel({
           ))}
         </div>
         <div>
-          <p className="mb-1.5 text-[12px] text-[#cfc6b8]">フォント</p>
+          <FieldLabel>フォント</FieldLabel>
           <Select
             value={params.fontId}
             onValueChange={(fontId) => onChange({ ...params, fontId: fontId as FontId })}
@@ -471,19 +504,25 @@ export function Panel({
         </div>
         {field("textSize", "文字サイズ", "mm")}
         {field("engraveDepth", "彫り深さ", "mm")}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-2">
           {field("legendX", "左右オフセット", "mm")}
-          {field("legendY", "前後オフセット", "mm")}
+          {field("legendY", "前後オフセット", "mm", "正の値は奥側です。")}
         </div>
-        <p className="text-[12px] leading-relaxed text-[#8d8274]">
-          文字は天面の曲面に沿って彫られます。正のYは奥側です。
-        </p>
       </Section>
 
-      <Section index="04" title="その他">
+      <Section
+        title="その他"
+        hintLabel="造形の補足"
+        hint="STL はスカート底面が下です。そのままベッドに置きます。ステムは天面の内側に下がります。ディッシュが深いときは天面のオーバーハングに注意します。"
+      >
         <div>
-          <p className="mb-1.5 text-[12px] text-[#cfc6b8]">メッシュ品質</p>
-          <div className="flex flex-wrap gap-1.5">
+          <FieldLabel
+            hint="弦の誤差は速い 0.05mm、標準 0.02mm、精細 0.01mm。プレビューと STL は同じメッシュです。"
+            hintLabel="メッシュ品質の補足"
+          >
+            メッシュ品質
+          </FieldLabel>
+          <div className="flex flex-wrap gap-1">
             {MESH_QUALITIES.map((quality) => (
               <Choice
                 key={quality}
@@ -494,13 +533,10 @@ export function Panel({
               </Choice>
             ))}
           </div>
-          <p className="mt-1.5 text-[12px] leading-relaxed text-[#8d8274]">
-            角とディッシュを弦の誤差で分割します。速い 0.05mm、標準 0.02mm、精細 0.01mm。プレビューとSTLは同じメッシュです。
-          </p>
         </div>
         <div>
-          <p className="mb-1.5 text-[12px] text-[#cfc6b8]">ホーミング</p>
-          <div className="flex flex-wrap gap-1.5">
+          <FieldLabel>ホーミング</FieldLabel>
+          <div className="flex flex-wrap gap-1">
             {HOMING_MARKS.map((mark) => (
               <Choice
                 key={mark}
@@ -513,29 +549,28 @@ export function Panel({
           </div>
         </div>
         <div>
-          <p className="mb-1.5 text-[12px] text-[#cfc6b8]">プレビュー色</p>
-          <div className="flex flex-wrap gap-2">
+          <FieldLabel>プレビュー色</FieldLabel>
+          <div className="flex flex-wrap gap-1.5">
             {PREVIEW_COLORS.map((swatch) => (
-              <button
-                key={swatch.id}
-                type="button"
-                aria-label={swatch.label}
-                aria-pressed={params.previewColor === swatch.value}
-                title={swatch.label}
-                onClick={() => onChange({ ...params, previewColor: swatch.value })}
-                className={`size-8 rounded-full border ${
-                  params.previewColor === swatch.value
-                    ? "border-[#ff4d1c] ring-2 ring-[#ff4d1c]/40"
-                    : "border-white/20"
-                }`}
-                style={{ background: swatch.value }}
-              />
+              <Tooltip key={swatch.id}>
+                <TooltipTrigger>
+                  <button
+                    type="button"
+                    aria-label={swatch.label}
+                    aria-pressed={params.previewColor === swatch.value}
+                    onClick={() => onChange({ ...params, previewColor: swatch.value })}
+                    className={`size-6 rounded-full border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                      params.previewColor === swatch.value
+                        ? "border-accent ring-2 ring-accent/50"
+                        : "border-border-strong"
+                    }`}
+                    style={{ background: swatch.value }}
+                  />
+                </TooltipTrigger>
+                <TooltipContent>{swatch.label}</TooltipContent>
+              </Tooltip>
             ))}
           </div>
-        </div>
-        <div className="rounded-xl bg-[#241f1a] px-3 py-3 text-[12px] leading-relaxed text-[#cfc6b8]">
-          Bambu Lab A1 mini（0.4mmノズル）向けの初期クリアランスは 0.15mm
-          です。きつければ増やし、ゆるければ減らしてください。STLはスカート底面が下です。そのままベッドに置き、ステムは天面から内部にぶら下がります。ディッシュが深いときは天面側のオーバーハングに注意してください。
         </div>
       </Section>
     </div>

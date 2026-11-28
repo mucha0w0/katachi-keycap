@@ -55,6 +55,11 @@ function KeycapMesh({
   );
 }
 
+function cssVar(name: string, fallback: string) {
+  if (typeof document === "undefined") return fallback;
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
 function useStudioEnv() {
   const gl = useThree((state) => state.gl);
   const texture = useMemo(() => {
@@ -112,26 +117,29 @@ export function Preview({
   lookY: number;
   nonce: number;
 }) {
+  const gridCell = useMemo(() => cssVar("--stage-grid", "#2e2e2e"), []);
+  const gridSection = useMemo(() => cssVar("--stage-grid-strong", "#4a4a4a"), []);
+
   return (
     <Canvas
       camera={{ position: [28, 20, 34], fov: 32, near: 0.1, far: 2000 }}
       dpr={[1, 1.75]}
       gl={{ antialias: true, alpha: true }}
     >
-      <hemisphereLight args={["#f4f7ff", "#2a241c", 0.35]} />
-      <directionalLight position={[12, 18, 8]} intensity={1.7} color="#fff8f2" />
-      <directionalLight position={[-14, 8, -6]} intensity={0.65} color="#d5e4ff" />
-      <directionalLight position={[0, 6, -16]} intensity={0.45} color="#ffd0b4" />
-      <directionalLight position={[0, -8, 4]} intensity={0.35} color="#c9d4e8" />
+      <hemisphereLight args={["#f2f4f8", "#1a1a1a", 0.42]} />
+      <directionalLight position={[12, 18, 8]} intensity={1.65} color="#ffffff" />
+      <directionalLight position={[-14, 8, -6]} intensity={0.5} color="#d5deee" />
+      <directionalLight position={[0, 6, -16]} intensity={0.28} color="#e4e4e4" />
+      <directionalLight position={[0, -8, 4]} intensity={0.25} color="#c5cedb" />
       <Grid
         args={[240, 240]}
         position={[0, -0.12, 0]}
         cellSize={4.7625}
         cellThickness={0.5}
-        cellColor="#3a322a"
+        cellColor={gridCell}
         sectionSize={19.05}
         sectionThickness={1.1}
-        sectionColor="#7a5c48"
+        sectionColor={gridSection}
         fadeDistance={160}
         fadeStrength={1.4}
         infiniteGrid
