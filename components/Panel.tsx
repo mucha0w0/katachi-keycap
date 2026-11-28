@@ -1,6 +1,18 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
+import {
+  addBox,
+  addKey,
+  duplicateKey,
+  patchBox,
+  removeBox,
+  removeKey,
+  selectBox,
+  selectKey,
+  setText,
+  type KeycapSet,
+} from "@/lib/keycap/set";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
@@ -246,6 +258,8 @@ export function Panel({
   onSelectTemplate,
   onResetTemplate,
   onUploadFont,
+  editor,
+  onSet,
 }: {
   params: KeycapParams;
   baseTemplateId: string;
@@ -253,6 +267,8 @@ export function Panel({
   onSelectTemplate: (id: string) => void;
   onResetTemplate: () => void;
   onUploadFont: () => void;
+  editor: KeycapSet;
+  onSet: (next: KeycapSet, coalesce?: boolean) => void;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const setNum = (key: NumericParam, value: number, coalesce?: boolean) => {
@@ -295,7 +311,43 @@ export function Panel({
 
   return (
     <div>
-      <div className="sticky top-0 z-10 flex items-center gap-1.5 border-b border-border bg-panel px-2 py-1.5">
+      <div className="sticky top-0 z-10 border-b border-border bg-panel">
+        <div className="flex items-center gap-1 px-2 py-1">
+          <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+            {editor.keys.map((key, index) => (
+              <button
+                key={key.id}
+                type="button"
+                aria-pressed={index === editor.active}
+                onClick={() => onSet(selectKey(editor, index))}
+                className={`h-6 min-w-6 shrink-0 rounded-sm border px-1.5 text-[11px] ${
+                  index === editor.active
+                    ? "border-accent bg-accent/15 text-foreground"
+                    : "border-border text-secondary"
+                }`}
+              >
+                {index + 1}
+              </button>
+            ))}
+          </div>
+          <Button type="button" variant="ghost" size="sm" className="px-1.5" onClick={() => onSet(addKey(editor))}>
+            追加
+          </Button>
+          <Button type="button" variant="ghost" size="sm" className="px-1.5" onClick={() => onSet(duplicateKey(editor))}>
+            複製
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="px-1.5"
+            disabled={editor.keys.length <= 1}
+            onClick={() => onSet(removeKey(editor))}
+          >
+            削除
+          </Button>
+        </div>
+        <div className="flex items-center gap-1.5 border-t border-border px-2 py-1.5">
         <div className="min-w-0 flex-1">
         <Select
           value={selectValue}
@@ -332,6 +384,7 @@ export function Panel({
         >
           戻す
         </Button>
+        </div>
       </div>
       <Section title="形状">
         <div>
@@ -490,15 +543,45 @@ export function Panel({
       </Section>
 
       <Section title="レジェンド">
+        <div className="flex items-center gap-1">
+          <div className="flex min-w-0 flex-1 gap-1">
+            {editor.boxes.map((item, index) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={index === editor.box}
+                onClick={() => onSet(selectBox(editor, index))}
+                className={`h-6 min-w-6 rounded-sm border px-1.5 text-[11px] ${
+                  index === editor.box ? "border-accent bg-accent/15" : "border-border text-secondary"
+                }`}
+              >
+                {index + 1}
+              </button>
+            ))}
+          </div>
+          <Button type="button" variant="ghost" size="sm" className="px-1.5" onClick={() => onSet(addBox(editor))}>
+            追加
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="px-1.5"
+            disabled={editor.boxes.length <= 1}
+            onClick={() => onSet(removeBox(editor))}
+          >
+            削除
+          </Button>
+        </div>
         <label className="block text-[12px] text-secondary">
           刻印テキスト
           <input
             id="legend-text"
             name="legend"
-            value={params.legend}
+            value={editor.keys[editor.active]?.texts[editor.box] ?? ""}
             maxLength={32}
             placeholder="空欄なら無刻印"
-            onChange={(event) => onChange({ ...params, legend: event.target.value.slice(0, 32) })}
+            onChange={(event) => onSet(setText(editor, event.target.value))}
             className="mt-1 h-9 w-full rounded-sm border border-border bg-sunken px-2 text-base text-foreground placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
           />
         </label>
@@ -506,10 +589,11 @@ export function Panel({
           {SAMPLES.map((sample) => (
             <Choice
               key={sample.label}
-              active={params.legend === sample.legend && params.fontId === sample.fontId}
-              onClick={() =>
-                onChange({ ...params, legend: sample.legend, fontId: sample.fontId })
+              active={
+                (editor.keys[editor.active]?.texts[editor.box] ?? "") === sample.legend &&
+                editor.boxes[editor.box]?.fontId === sample.fontId
               }
+              onClick={() => onSet(setText(patchBox(editor, { fontId: sample.fontId }), sample.legend))}
             >
               {sample.label}
             </Choice>
@@ -520,13 +604,13 @@ export function Panel({
           <div className="flex items-center gap-1.5">
             <div className="min-w-0 flex-1">
               <Select
-                value={params.fontId === "custom" ? "custom" : params.fontId}
+                value={editor.boxes[editor.box]?.fontId ?? "sawarabi"}
                 onValueChange={(fontId) => {
                   if (fontId === "custom") {
                     onUploadFont();
                     return;
                   }
-                  onChange({ ...params, fontId: fontId as FontId });
+                  onSet(patchBox(editor, { fontId: fontId as FontId }));
                 }}
               >
                 <SelectTrigger label="フォント" />
@@ -537,7 +621,9 @@ export function Panel({
                       {id === "sawarabi" ? "（日本語）" : id === "space-mono" ? "（等幅）" : "（欧文）"}
                     </SelectItem>
                   ))}
-                  <SelectItem value="custom">{params.fontId === "custom" ? "カスタム" : "ファイル…"}</SelectItem>
+                  <SelectItem value="custom">
+                    {editor.boxes[editor.box]?.fontId === "custom" ? "カスタム" : "ファイル…"}
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -550,31 +636,68 @@ export function Panel({
           <FieldLabel>刻み方</FieldLabel>
           <div className="flex flex-wrap gap-1">
             <Choice
-              active={params.legendStyle === "engrave"}
-              onClick={() => onChange({ ...params, legendStyle: "engrave" })}
+              active={editor.boxes[editor.box]?.style === "engrave"}
+              onClick={() => onSet(patchBox(editor, { style: "engrave" }))}
             >
               彫り
             </Choice>
             <Choice
-              active={params.legendStyle === "emboss"}
-              onClick={() => onChange({ ...params, legendStyle: "emboss" })}
+              active={editor.boxes[editor.box]?.style === "emboss"}
+              onClick={() => onSet(patchBox(editor, { style: "emboss" }))}
             >
               盛り
             </Choice>
             <Choice
-              active={params.legendFace === "top"}
-              onClick={() => onChange({ ...params, legendFace: "top" })}
+              active={editor.boxes[editor.box]?.face === "top"}
+              onClick={() => onSet(patchBox(editor, { face: "top" }))}
             >
               天面
             </Choice>
             <Choice
-              active={params.legendFace === "front"}
-              onClick={() => onChange({ ...params, legendFace: "front" })}
+              active={editor.boxes[editor.box]?.face === "front"}
+              onClick={() => onSet(patchBox(editor, { face: "front" }))}
             >
               前面
             </Choice>
           </div>
         </div>
+        <NumField
+          label="左右"
+          unit="mm"
+          value={editor.boxes[editor.box]?.x ?? 0}
+          min={-30}
+          max={30}
+          step={0.1}
+          onValue={(value, coalesce) => onSet(patchBox(editor, { x: value }), coalesce)}
+        />
+        <NumField
+          label="前後"
+          unit="mm"
+          value={editor.boxes[editor.box]?.y ?? 0}
+          min={-20}
+          max={20}
+          step={0.1}
+          hint="正の値は奥側です。"
+          onValue={(value, coalesce) => onSet(patchBox(editor, { y: value }), coalesce)}
+        />
+        <NumField
+          label="サイズ"
+          unit="mm"
+          value={editor.boxes[editor.box]?.size ?? 4}
+          min={1.2}
+          max={14}
+          step={0.1}
+          onValue={(value, coalesce) => onSet(patchBox(editor, { size: value }), coalesce)}
+        />
+        <NumField
+          label="回転"
+          unit="度"
+          value={editor.boxes[editor.box]?.angle ?? 0}
+          min={-180}
+          max={180}
+          step={1}
+          onValue={(value, coalesce) => onSet(patchBox(editor, { angle: value }), coalesce)}
+        />
         <div>
           <FieldLabel>ホーミング</FieldLabel>
           <div className="flex flex-wrap gap-1">
@@ -649,11 +772,6 @@ export function Panel({
             {field("stemLengthOffset", "長さオフセット", "mm")}
             {field("textSize", "文字サイズ", "mm")}
             {field("engraveDepth", "彫り深さ", "mm")}
-            {field("legendAngle", "回転", "度")}
-            <div className="grid grid-cols-2 gap-2">
-              {field("legendX", "左右オフセット", "mm")}
-              {field("legendY", "前後オフセット", "mm", "正の値は奥側です。")}
-            </div>
             <div>
               <FieldLabel
                 hint="弦の誤差は速い 0.05mm、標準 0.02mm、精細 0.01mm。プレビューと STL は同じメッシュです。"

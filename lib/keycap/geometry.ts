@@ -1,7 +1,18 @@
 import type { CrossSection, Manifold, ManifoldToplevel, Vec3 } from "manifold-3d";
-import { stabilizerSpacing, type KeycapParams, type MeshQuality } from "./params";
+import { stabilizerSpacing, type KeycapParams, type LegendFace, type LegendStyle, type MeshQuality } from "./params";
 import type { IndexedMesh } from "./stl";
 import { textCrossSection, type LegendFont } from "./text";
+
+export interface DrawnLegend {
+  text: string;
+  x: number;
+  y: number;
+  size: number;
+  angle: number;
+  style: LegendStyle;
+  face: LegendFace;
+  font: LegendFont;
+}
 
 export interface BuildResult {
   mesh: IndexedMesh;
@@ -541,6 +552,7 @@ export function buildKeycap(
   params: KeycapParams,
   font: LegendFont | null,
   inspect?: (solid: Manifold) => void,
+  legends?: DrawnLegend[] | null,
 ): BuildResult {
   const warnings: string[] = [];
   const bin = new Bin();
@@ -742,68 +754,85 @@ export function buildKeycap(
       if (!bump.isEmpty()) solid = bin.add(solid.add(bump));
     }
 
-    if (font && params.legend.trim()) {
-      if (font.charToGlyph) {
-        const missing = [...params.legend.trim()].filter((ch) => {
+    const drawn: DrawnLegend[] =
+      legends ??
+      (font && params.legend.trim()
+        ? [
+            {
+              text: params.legend,
+              x: params.legendX,
+              y: params.legendY,
+              size: params.textSize,
+              angle: params.legendAngle,
+              style: params.legendStyle,
+              face: params.legendFace,
+              font,
+            },
+          ]
+        : []);
+
+    for (const item of drawn) {
+      const text = item.text.trim();
+      if (!text) continue;
+      if (item.font.charToGlyph) {
+        const missing = [...text].filter((ch) => {
           if (/\s/.test(ch)) return false;
-          const glyph = font.charToGlyph?.(ch);
+          const glyph = item.font.charToGlyph?.(ch);
           return !glyph || glyph.name === ".notdef" || glyph.unicode == null;
         });
         if (missing.length > 0) {
-          warnings.push(
-            `このフォントに無い文字があります（${missing.join("")}）。さわらびゴシックを選んでください。`,
-          );
+          warnings.push(`このフォントに無い文字があります（${missing.join("")}）。`);
         }
       }
       const cs = textCrossSection(
         api,
-        font,
-        params.legend,
-        params.textSize,
-        params.legendFace === "front" ? 0 : params.legendX,
-        params.legendFace === "front" ? 0 : params.legendY,
-        params.legendAngle,
+        item.font,
+        text,
+        item.size,
+        item.face === "front" ? 0 : item.x,
+        item.face === "front" ? 0 : item.y,
+        item.angle,
       );
       if (!cs) {
         warnings.push("この文字はフォントから立体にできませんでした。");
+        continue;
+      }
+      bin.add(cs);
+      const emboss = item.style === "emboss";
+      const depth = params.engraveDepth;
+      let tool: Manifold;
+      if (item.face === "front") {
+        const z = Math.min(Math.max(1.4, params.height * 0.42), params.height - 1.1);
+        const along = z / Math.max(params.height, 1);
+        const frontY = -((1 - along) * params.bottomDepth + along * params.topDepth) / 2;
+        const prism = bin.add(
+          cs
+            .extrude(14, 0, 0, [1, 1], true)
+            .rotate([-90, 0, 0])
+            .translate([item.x, frontY, z + item.y * 0.35]),
+        );
+        const y0 = emboss ? frontY - depth : frontY - 0.35;
+        const y1 = emboss ? frontY + 0.2 : frontY + depth;
+        const slab = bin.add(
+          api.Manifold.cube([90, Math.max(0.2, y1 - y0), 28], true).translate([
+            item.x,
+            (y0 + y1) / 2,
+            z + item.y * 0.35,
+          ]),
+        );
+        tool = bin.add(prism.intersect(slab));
       } else {
-        bin.add(cs);
-        const emboss = params.legendStyle === "emboss";
-        const depth = params.engraveDepth;
-        let tool: Manifold;
-        if (params.legendFace === "front") {
-          const z = Math.min(Math.max(1.4, params.height * 0.42), params.height - 1.1);
-          const along = z / Math.max(params.height, 1);
-          const frontY = -((1 - along) * params.bottomDepth + along * params.topDepth) / 2;
-          const prism = bin.add(
-            cs
-              .extrude(14, 0, 0, [1, 1], true)
-              .rotate([-90, 0, 0])
-              .translate([params.legendX, frontY, z + params.legendY * 0.35]),
-          );
-          const y0 = emboss ? frontY - depth : frontY - 0.35;
-          const y1 = emboss ? frontY + 0.2 : frontY + depth;
-          const slab = bin.add(
-            api.Manifold.cube([90, Math.max(0.2, y1 - y0), 28], true).translate([
-              params.legendX,
-              (y0 + y1) / 2,
-              z + params.legendY * 0.35,
-            ]),
-          );
-          tool = bin.add(prism.intersect(slab));
-        } else {
-          let prism = bin.add(cs.extrude(40, 0, 0, [1, 1], true).translate([0, 0, dish.H - 6]));
-          if (homingFoot) prism = bin.add(prism.subtract(homingFoot));
-          const band = bin.add(
-            emboss
-              ? dish.cutter(0.08).subtract(dish.cutter(-depth))
-              : dish.cutter(depth).subtract(dish.cutter(-0.06)),
-          );
-          tool = bin.add(band.intersect(prism));
-        }
-        if (!tool.isEmpty()) {
-          solid = bin.add(emboss ? solid.add(tool) : solid.subtract(tool));
-        }
+        let prism = bin.add(cs.extrude(40, 0, 0, [1, 1], true).translate([0, 0, dish.H - 6]));
+        if (homingFoot) prism = bin.add(prism.subtract(homingFoot));
+        const band = bin.add(
+          emboss
+            ? dish.cutter(0.08).subtract(dish.cutter(-depth))
+            : dish.cutter(depth).subtract(dish.cutter(-0.06)),
+        );
+        tool = bin.add(band.intersect(prism));
+      }
+      if (!tool.isEmpty()) {
+        solid = bin.add(emboss ? solid.add(tool) : solid.subtract(tool));
       }
     }
 

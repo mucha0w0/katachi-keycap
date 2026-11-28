@@ -1,8 +1,13 @@
 import type { KeycapParams } from "./params";
+import type { KeyEntry, LegendBox } from "./set";
 
 export interface EditorSnapshot {
   params: KeycapParams;
   templateId: string;
+  boxes?: LegendBox[];
+  keys?: KeyEntry[];
+  active?: number;
+  box?: number;
 }
 
 export interface HistoryState {
@@ -28,6 +33,9 @@ export function resetGesture(): void {
 
 function sameSnapshot(a: EditorSnapshot, b: EditorSnapshot): boolean {
   if (a.templateId !== b.templateId) return false;
+  if ((a.active ?? 0) !== (b.active ?? 0) || (a.box ?? 0) !== (b.box ?? 0)) return false;
+  if (JSON.stringify(a.boxes ?? []) !== JSON.stringify(b.boxes ?? [])) return false;
+  if (JSON.stringify(a.keys ?? []) !== JSON.stringify(b.keys ?? [])) return false;
   const keys = Object.keys(a.params) as (keyof KeycapParams)[];
   return keys.every((key) => a.params[key] === b.params[key]);
 }

@@ -126,6 +126,7 @@ export function Preview({
   lookY,
   nonce,
   view,
+  companions,
 }: {
   mesh: IndexedMesh | null;
   color: string;
@@ -134,6 +135,7 @@ export function Preview({
   lookY: number;
   nonce: number;
   view: CameraView;
+  companions?: Array<{ mesh: IndexedMesh; x: number }>;
 }) {
   const gridCell = useMemo(() => cssVar("--stage-grid", "#2e2e2e"), []);
   const gridSection = useMemo(() => cssVar("--stage-grid-strong", "#4a4a4a"), []);
@@ -162,7 +164,13 @@ export function Preview({
         fadeStrength={1.4}
         infiniteGrid
       />
-      {mesh ? <KeycapMesh mesh={mesh} color={color} wire={wire} /> : null}
+      {companions
+        ? companions.map((item) => (
+            <group key={item.x} position={[item.x, 0, 0]}>
+              <KeycapMesh mesh={item.mesh} color={color} wire={wire} />
+            </group>
+          ))
+        : mesh ? <KeycapMesh mesh={mesh} color={color} wire={wire} /> : null}
       <OrbitControls makeDefault enableDamping dampingFactor={0.08} minPolarAngle={0.05} maxPolarAngle={Math.PI - 0.08} />
       <Frame distance={distance} lookY={lookY} nonce={nonce} view={view} />
     </Canvas>

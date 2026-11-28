@@ -22,8 +22,6 @@ import {
   jsonFilename,
   paramsFromJson,
   paramsFromQuery,
-  paramsToJson,
-  paramsToQuery,
   PREVIEW_COLORS,
   stlFilename,
   templateIdFromJson,
@@ -31,9 +29,19 @@ import {
 } from "@/lib/keycap/params";
 import { matchingTemplate, templateById } from "@/lib/keycap/templates";
 import { meshToBinaryStl } from "@/lib/keycap/stl";
-import { meshTo3mf } from "@/lib/keycap/threemf";
+import { meshesTo3mf, zipFiles } from "@/lib/keycap/threemf";
 import { fontFromBuffer, getCustomFont, loadFont, setCustomFont } from "@/lib/keycap/text";
-import type { BuiltinFontId } from "@/lib/keycap/params";
+import type { BuiltinFontId, FontId } from "@/lib/keycap/params";
+import {
+  decodeShare,
+  encodeShare,
+  patchBox,
+  setFromParams,
+  withParams,
+  type KeycapSet,
+} from "@/lib/keycap/set";
+import type { DrawnLegend } from "@/lib/keycap/geometry";
+import { encode } from "uqr";
 import { getManifold } from "@/lib/manifold";
 
 function formatMm(value: number) {
@@ -54,19 +62,34 @@ function templateIdFor(params: KeycapParams, hinted?: string | null): string {
   return matchingTemplate(params)?.id ?? templateById(hinted)?.id ?? "cherry-1u-mx";
 }
 
-function bootSnapshot(): EditorSnapshot {
-  const fresh = { params: defaultParams(), templateId: "cherry-1u-mx" };
+function asSet(snapshot: EditorSnapshot): KeycapSet {
+  if (snapshot.boxes && snapshot.keys) {
+    return {
+      params: snapshot.params,
+      templateId: snapshot.templateId,
+      boxes: snapshot.boxes,
+      keys: snapshot.keys,
+      active: snapshot.active ?? 0,
+      box: snapshot.box ?? 0,
+    };
+  }
+  return setFromParams(snapshot.params, snapshot.templateId);
+}
+
+function bootSnapshot(): KeycapSet {
+  const fresh = setFromParams(defaultParams());
   if (typeof window === "undefined") return fresh;
+  const search = new URLSearchParams(window.location.search);
+  const packed = search.get("d");
+  if (packed) return decodeShare(packed) ?? fresh;
   const fromQuery = paramsFromQuery(window.location.search);
   if (fromQuery) {
-    const hinted = new URLSearchParams(window.location.search).get("tpl");
-    return { params: fromQuery, templateId: templateIdFor(fromQuery, hinted) };
+    return setFromParams(fromQuery, templateIdFor(fromQuery, search.get("tpl")));
   }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return fresh;
-    const params = paramsFromJson(raw);
-    return { params, templateId: templateIdFor(params, templateIdFromJson(raw)) };
+    return decodeShare(raw) ?? setFromParams(paramsFromJson(raw), templateIdFor(paramsFromJson(raw), templateIdFromJson(raw)));
   } catch {
     return fresh;
   }
@@ -89,39 +112,43 @@ export default function App() {
   }));
   const params = history.present.params;
   const baseTemplateId = history.present.templateId;
-  const [result, setResult] = useState<BuildResult | null>(null);
+  const editor = asSet(history.present);
+  const [results, setResults] = useState<BuildResult[]>([]);
   const [building, setBuilding] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [wire, setWire] = useState(false);
   const [cameraNonce, setCameraNonce] = useState(0);
   const [view, setView] = useState<CameraView>("iso");
   const [fontVersion, setFontVersion] = useState(0);
+  const [showAll, setShowAll] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const fontRef = useRef<HTMLInputElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const token = encodeShare(asSet(history.present));
     try {
-      localStorage.setItem(STORAGE_KEY, paramsToJson(params, baseTemplateId));
+      localStorage.setItem(STORAGE_KEY, token);
     } catch {
       // Storage can be unavailable. The URL still holds the current spec.
     }
-    const query = new URLSearchParams(paramsToQuery(params));
-    query.set("tpl", baseTemplateId);
-    const next = `${window.location.pathname}?${query.toString()}`;
+    const next = `${window.location.pathname}?d=${encodeURIComponent(token)}`;
     const current = `${window.location.pathname}${window.location.search}`;
     if (next !== current) window.history.replaceState(null, "", next);
-  }, [params, baseTemplateId]);
+  }, [history.present]);
 
   useEffect(() => {
     let cancel = false;
     const timer = window.setTimeout(() => {
       setBuilding(true);
       void (async () => {
+        const current = asSet(history.present);
         try {
-          const legend = params.legend.trim();
-          if (legend && params.fontId === "custom" && !getCustomFont()) {
+          const indexes = current.keys.map((_, index) => index);
+          const fontIds = new Set(current.boxes.map((box) => box.fontId));
+          if ([...fontIds].some((id) => id === "custom") && !getCustomFont()) {
             try {
               const raw = localStorage.getItem(FONT_KEY);
               if (raw) {
@@ -134,18 +161,34 @@ export default function App() {
               localStorage.removeItem(FONT_KEY);
             }
           }
-          const [wasm, font] = await Promise.all([
-            getManifold(),
-            legend
-              ? params.fontId === "custom"
-                ? Promise.resolve(getCustomFont())
-                : loadFont(params.fontId as BuiltinFontId)
-              : Promise.resolve(null),
-          ]);
+          const wasm = await getManifold();
+          const fonts = new Map<FontId, Awaited<ReturnType<typeof loadFont>> | null>();
+          await Promise.all(
+            [...fontIds].map(async (id) => {
+              fonts.set(id, id === "custom" ? getCustomFont() : await loadFont(id as BuiltinFontId));
+            }),
+          );
           if (cancel) return;
-          const next = buildKeycap(wasm, params, font);
+          const built = indexes.map((index) => {
+            const legends: DrawnLegend[] = current.boxes.flatMap((box, boxIndex) => {
+              const text = current.keys[index]?.texts[boxIndex]?.trim() ?? "";
+              const legendFont = fonts.get(box.fontId);
+              if (!text || !legendFont) return [];
+              return [{
+                text,
+                x: box.x,
+                y: box.y,
+                size: box.size,
+                angle: box.angle,
+                style: box.style,
+                face: box.face,
+                font: legendFont,
+              }];
+            });
+            return buildKeycap(wasm, current.params, null, undefined, legends);
+          });
           if (cancel) return;
-          setResult(next);
+          setResults(built);
           setError(null);
         } catch (err) {
           if (!cancel) setError(err instanceof Error ? err.message : "形状を計算できませんでした");
@@ -158,7 +201,7 @@ export default function App() {
       cancel = true;
       window.clearTimeout(timer);
     };
-  }, [params, fontVersion]);
+  }, [history.present, fontVersion]);
 
   useEffect(() => {
     if (!toast) return;
@@ -192,6 +235,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const result = results[editor.active] ?? null;
   const bbox = result?.bbox;
   const size = bbox
     ? {
@@ -200,7 +244,7 @@ export default function App() {
         z: bbox.max[2] - bbox.min[2],
       }
     : null;
-  const fitSpan = Math.max(params.bottomWidth, params.topWidth, params.bottomDepth);
+  const fitSpan = Math.max(params.bottomWidth, params.topWidth, params.bottomDepth) * (showAll ? editor.keys.length : 1);
   const distance = Math.max(Math.round(fitSpan / 10) * 13, Math.round(params.height / 2) * 6, 58);
   const lookY = Math.max(4, Math.round(params.height / 2));
 
@@ -215,13 +259,23 @@ export default function App() {
   };
 
   const downloadStl = () => {
-    if (!result) return;
-    downloadBlob(meshToBinaryStl(result.mesh), stlFilename(params), "model/stl");
+    if (results.length === 0) return;
+    if (editor.keys.length === 1) {
+      downloadBlob(meshToBinaryStl(results[0].mesh), stlFilename(params), "model/stl");
+      return;
+    }
+    const files = results.map((item, index) => ({
+      name: stlFilename(params).replace(/\.stl$/, `_${index + 1}.stl`),
+      data: new Uint8Array(meshToBinaryStl(item.mesh)),
+    }));
+    const zipped = zipFiles(files);
+    downloadBlob(new Uint8Array(zipped).buffer, stlFilename(params).replace(/\.stl$/, ".zip"), "application/zip");
   };
 
   const download3mf = () => {
-    if (!result) return;
-    const bytes = meshTo3mf(result.mesh);
+    if (results.length === 0) return;
+    const gap = params.bottomWidth + 4;
+    const bytes = meshesTo3mf(results.map((item, index) => ({ mesh: item.mesh, x: index * gap })));
     downloadBlob(new Uint8Array(bytes).buffer, stlFilename(params).replace(/\.stl$/, ".3mf"), "model/3mf");
   };
 
@@ -243,8 +297,8 @@ export default function App() {
         } catch {
           localStorage.removeItem(FONT_KEY);
         }
-        if (params.fontId === "custom") setFontVersion((value) => value + 1);
-        else commit({ ...params, fontId: "custom" });
+        setFontVersion((value) => value + 1);
+        commitSet(patchBox(editor, { fontId: "custom" }));
         setToast("カスタムフォントを読み込みました");
       } catch {
         setToast("フォントを読めませんでした");
@@ -253,7 +307,7 @@ export default function App() {
   };
 
   const saveJson = () => {
-    const blob = new Blob([paramsToJson(params, baseTemplateId)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(editor, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -274,17 +328,16 @@ export default function App() {
 
   const commit = (next: KeycapParams, opts?: { coalesce?: boolean; templateId?: string }) => {
     const drag = dragContinues(Boolean(opts?.coalesce));
-    const explicit = opts?.templateId;
-    setHistory((state) =>
-      pushHistory(
-        state,
-        {
-          params: next,
-          templateId: explicit ?? matchingTemplate(next)?.id ?? state.present.templateId,
-        },
-        drag,
-      ),
-    );
+    setHistory((state) => {
+      const current = asSet(state.present);
+      const templateId = opts?.templateId ?? matchingTemplate(next)?.id ?? current.templateId;
+      return pushHistory(state, withParams({ ...current, templateId }, next, templateId), drag);
+    });
+  };
+
+  const commitSet = (next: KeycapSet, coalesce = false) => {
+    const drag = dragContinues(coalesce);
+    setHistory((state) => pushHistory(state, next, drag));
   };
 
   const scrollPanelToTop = () => {
@@ -356,6 +409,11 @@ export default function App() {
                 <Share2 className="size-4" />
               </Button>
             </Tip>
+            <Tip label="QRコード">
+              <Button variant="ghost" size="sm" className="px-2" aria-label="QRコード" onClick={() => setQrOpen(true)}>
+                QR
+              </Button>
+            </Tip>
             <Button onClick={downloadStl} disabled={!result} className="px-2.5 md:px-3">
               <Download className="size-4" />
               <span className="hidden sm:inline">STLを書き出す</span>
@@ -377,6 +435,14 @@ export default function App() {
               lookY={lookY}
               nonce={cameraNonce}
               view={view}
+              companions={
+                showAll
+                  ? results.map((item, index) => ({
+                      mesh: item.mesh,
+                      x: (index - editor.active) * (params.bottomWidth + 4),
+                    }))
+                  : undefined
+              }
             />
             <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2">
               <p className="max-w-[42%] rounded-sm border border-border bg-background px-2 py-1 text-[11px] text-secondary">
@@ -403,6 +469,14 @@ export default function App() {
                     {wire ? "面" : "線"}
                   </Button>
                 </Tip>
+                <Button
+                  variant={showAll ? "default" : "soft"}
+                  size="sm"
+                  aria-pressed={showAll}
+                  onClick={() => setShowAll((value) => !value)}
+                >
+                  全部
+                </Button>
               </div>
             </div>
             <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 p-2">
@@ -455,7 +529,9 @@ export default function App() {
               <Panel
                 params={params}
                 baseTemplateId={baseTemplateId}
+                editor={editor}
                 onChange={(next, coalesce) => commit(next, { coalesce })}
+                onSet={(next, coalesce) => commitSet(next, coalesce)}
                 onSelectTemplate={selectTemplate}
                 onResetTemplate={resetTemplate}
                 onUploadFont={() => fontRef.current?.click()}
@@ -489,9 +565,16 @@ export default function App() {
             if (!file) return;
             void file.text().then((text) => {
               try {
-                const next = paramsFromJson(text);
-                const hinted = templateIdFromJson(text);
-                commit(next, { templateId: templateIdFor(next, hinted) });
+                const data = JSON.parse(text) as Partial<KeycapSet>;
+                if (data.keys && data.boxes && data.params) {
+                  const restored = decodeShare(encodeShare(data as KeycapSet));
+                  if (!restored) throw new Error("set");
+                  commitSet(restored);
+                } else {
+                  const next = paramsFromJson(text);
+                  const hinted = templateIdFromJson(text);
+                  commit(next, { templateId: templateIdFor(next, hinted) });
+                }
                 scrollPanelToTop();
                 setToast("パラメータを読み込みました");
               } catch {
@@ -506,7 +589,58 @@ export default function App() {
             {toast}
           </div>
         ) : null}
+        {qrOpen ? <QrPanel onClose={() => setQrOpen(false)} /> : null}
       </div>
     </TooltipProvider>
+  );
+}
+
+function QrPanel({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const qr = encode(window.location.href, { ecc: "M", border: 2 });
+    const cells = qr.data;
+    const scale = 6;
+    canvas.width = cells.length * scale;
+    canvas.height = cells.length * scale;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#111111";
+    cells.forEach((row, y) => {
+      row.forEach((cell, x) => {
+        if (cell) ctx.fillRect(x * scale, y * scale, scale, scale);
+      });
+    });
+  }, []);
+  return (
+    <div className="fixed inset-0 z-[80] grid place-items-center bg-black/60 p-4" onClick={onClose}>
+      <div
+        className="grid gap-3 rounded-md border border-border bg-panel p-3"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <canvas ref={ref} className="h-auto w-56" />
+        <div className="flex justify-end gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const link = document.createElement("a");
+              link.href = ref.current?.toDataURL("image/png") ?? "";
+              link.download = "katachi-qr.png";
+              link.click();
+            }}
+          >
+            PNG
+          </Button>
+          <Button size="sm" onClick={onClose}>
+            閉じる
+          </Button>
+        </div>
+      </div>
+    </div>
   );
 }

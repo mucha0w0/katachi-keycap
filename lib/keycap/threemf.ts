@@ -25,7 +25,7 @@ function crc32(data: Uint8Array): number {
   return ~crc >>> 0;
 }
 
-function zipStore(files: Array<{ name: string; data: Uint8Array }>): Uint8Array {
+export function zipFiles(files: Array<{ name: string; data: Uint8Array }>): Uint8Array {
   const encoder = new TextEncoder();
   const locals: Uint8Array[] = [];
   const centrals: Uint8Array[] = [];
@@ -82,7 +82,7 @@ function num(value: number): string {
   return String(Math.round(value * 1000) / 1000);
 }
 
-export function meshTo3mf(mesh: IndexedMesh): Uint8Array {
+function objectXml(mesh: IndexedMesh, id: number): string {
   const { vertProperties, triVerts, numProp } = mesh;
   const vertices: string[] = [];
   const count = vertProperties.length / numProp;
@@ -93,23 +93,29 @@ export function meshTo3mf(mesh: IndexedMesh): Uint8Array {
     );
   }
   const triangles: string[] = [];
-  const triCount = triVerts.length / 3;
-  for (let i = 0; i < triCount; i++) {
-    triangles.push(
-      `<triangle v1="${triVerts[i * 3]}" v2="${triVerts[i * 3 + 1]}" v3="${triVerts[i * 3 + 2]}"/>`,
-    );
+  for (let i = 0; i < triVerts.length; i += 3) {
+    triangles.push(`<triangle v1="${triVerts[i]}" v2="${triVerts[i + 1]}" v3="${triVerts[i + 2]}"/>`);
   }
+  return `<object id="${id}" type="model"><mesh><vertices>${vertices.join("")}</vertices><triangles>${triangles.join("")}</triangles></mesh></object>`;
+}
+
+export function meshTo3mf(mesh: IndexedMesh): Uint8Array {
+  return meshesTo3mf([{ mesh, x: 0 }]);
+}
+
+export function meshesTo3mf(parts: Array<{ mesh: IndexedMesh; x: number }>): Uint8Array {
+  const objects = parts.map((part, index) => objectXml(part.mesh, index + 1)).join("");
+  const items = parts
+    .map((part, index) => `<item objectid="${index + 1}" transform="1 0 0 ${num(part.x)} 0 1 0 0 0 0 1 0"/>`)
+    .join("");
   const model = `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
 <metadata name="Application">katachi</metadata>
-<resources><object id="1" type="model"><mesh>
-<vertices>${vertices.join("")}</vertices>
-<triangles>${triangles.join("")}</triangles>
-</mesh></object></resources>
-<build><item objectid="1"/></build>
+<resources>${objects}</resources>
+<build>${items}</build>
 </model>`;
   const encoder = new TextEncoder();
-  return zipStore([
+  return zipFiles([
     { name: "[Content_Types].xml", data: encoder.encode(CONTENT_TYPES) },
     { name: "_rels/.rels", data: encoder.encode(RELS) },
     { name: "3D/3dmodel.model", data: encoder.encode(model) },
