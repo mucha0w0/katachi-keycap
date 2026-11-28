@@ -11,6 +11,7 @@ export const FONT_IDS = [...BUILTIN_FONTS, "custom"] as const;
 export const ROWS = ["r1", "r2", "r3", "r4"] as const;
 export const LEGEND_STYLES = ["engrave", "emboss"] as const;
 export const LEGEND_FACES = ["top", "front"] as const;
+export const MOUNT_MODES = ["low", "normal", "custom"] as const;
 
 export type ProfileId = (typeof PROFILES)[number];
 export type StemType = (typeof STEM_TYPES)[number];
@@ -23,6 +24,7 @@ export type BuiltinFontId = (typeof BUILTIN_FONTS)[number];
 export type RowId = (typeof ROWS)[number];
 export type LegendStyle = (typeof LEGEND_STYLES)[number];
 export type LegendFace = (typeof LEGEND_FACES)[number];
+export type MountMode = (typeof MOUNT_MODES)[number];
 
 export interface KeycapParams {
   profile: ProfileId;
@@ -47,6 +49,8 @@ export interface KeycapParams {
   stemClearance: number;
   stemLength: number;
   stemLengthOffset: number;
+  mount: MountMode;
+  socketHeight: number;
   homing: HomingMark;
   shellStyle: ShellStyle;
   stabilizers: boolean;
@@ -240,6 +244,8 @@ export function defaultParams(): KeycapParams {
     homing: "none",
     shellStyle: "plain",
     stabilizers: true,
+    mount: "normal",
+    socketHeight: 3.6,
     flangeHeight: 1.3,
     flangeOverhangX: 1.6,
     flangeOverhangY: 1.6,
@@ -326,11 +332,24 @@ export function applyUnit(prev: KeycapParams, unit: number): KeycapParams {
   });
 }
 
+export const SOCKET_HEIGHT = { low: 1.2, normal: 3.6 } as const;
+
+export function mountForStem(stem: StemType): { mount: MountMode; socketHeight: number } {
+  if (stem === "choc") return { mount: "low", socketHeight: SOCKET_HEIGHT.low };
+  return { mount: "normal", socketHeight: SOCKET_HEIGHT.normal };
+}
+
+export function applyMount(prev: KeycapParams, mount: MountMode): KeycapParams {
+  if (mount === "custom") return sanitize({ ...prev, mount: "custom" });
+  return sanitize({ ...prev, mount, socketHeight: SOCKET_HEIGHT[mount] });
+}
+
 export function applyStem(prev: KeycapParams, stemType: StemType): KeycapParams {
   return sanitize({
     ...prev,
     stemType,
     ...STEM_PRESETS[stemType],
+    ...mountForStem(stemType),
   });
 }
 
@@ -353,6 +372,7 @@ const NUMERIC_RANGES = {
   stemClearance: [0, 0.6],
   stemLength: [1, 8],
   stemLengthOffset: [-2, 4],
+  socketHeight: [0, 8],
   textSize: [1.2, 14],
   engraveDepth: [0.05, 1.4],
   legendAngle: [-180, 180],
@@ -411,6 +431,7 @@ export function sanitize(input: Partial<KeycapParams>): KeycapParams {
     homing: oneOf(merged.homing, HOMING_MARKS, base.homing),
     shellStyle: oneOf(merged.shellStyle, SHELL_STYLES, base.shellStyle),
     stabilizers: flag(merged.stabilizers, base.stabilizers),
+    mount: oneOf(merged.mount, MOUNT_MODES, base.mount),
     meshQuality: oneOf(merged.meshQuality, MESH_QUALITIES, base.meshQuality),
     fontId: oneOf(merged.fontId, FONT_IDS, base.fontId),
     legendStyle: oneOf(merged.legendStyle, LEGEND_STYLES, base.legendStyle),
@@ -444,6 +465,8 @@ const SHORT: Record<keyof KeycapParams, string> = {
   stemClearance: "sc",
   stemLength: "sl",
   stemLengthOffset: "slo",
+  mount: "mt",
+  socketHeight: "sk",
   homing: "hm",
   shellStyle: "sh",
   stabilizers: "sb",

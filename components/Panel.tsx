@@ -7,6 +7,7 @@ import { Hint } from "@/components/ui/hint";
 import { Slider } from "@/components/ui/slider";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
 import {
+  applyMount,
   applyProfile,
   applyRow,
   applyStem,
@@ -22,6 +23,7 @@ import {
   rowAdjusts,
   PITCH_MM,
   MESH_QUALITIES,
+  MOUNT_MODES,
   SHELL_STYLES,
   stabilizerSpacing,
   STEM_TYPES,
@@ -62,6 +64,7 @@ const STEPS: Record<NumericParam, number> = {
   stemClearance: 0.01,
   stemLength: 0.05,
   stemLengthOffset: 0.05,
+  socketHeight: 0.05,
   textSize: 0.1,
   engraveDepth: 0.05,
   legendX: 0.1,
@@ -331,6 +334,21 @@ export function Panel({
         </Button>
       </div>
       <Section title="形状">
+        <div>
+          <FieldLabel>スイッチ位置</FieldLabel>
+          <div className="flex flex-wrap gap-1">
+            {MOUNT_MODES.map((mode) => (
+              <Choice
+                key={mode}
+                active={params.mount === mode}
+                onClick={() => onChange(applyMount(params, mode))}
+              >
+                {mode === "low" ? "ロープロファイル" : mode === "normal" ? "通常プロファイル" : "自分で設定"}
+              </Choice>
+            ))}
+          </div>
+          {params.mount === "custom" ? field("socketHeight", "底面からソケット", "mm") : null}
+        </div>
         <div className="flex items-start gap-1.5">
           <div className="flex min-w-0 flex-1 flex-wrap gap-1">
             {PROFILES.map((profile) => (

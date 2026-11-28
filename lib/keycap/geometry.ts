@@ -357,6 +357,7 @@ function makeCrossStem(
   slotLength: number,
   stemBottom: number,
   stemTop: number,
+  holeTop: number,
 ): Manifold {
   const height = Math.max(0.4, stemTop - stemBottom);
   const outer = bin.add(
@@ -367,9 +368,9 @@ function makeCrossStem(
     ]),
   );
   const holeBottom = stemBottom - 0.15;
-  const holeTop = Math.min(stemTop - 0.7, stemTop - 0.35);
-  const holeHeight = Math.max(0.2, holeTop - holeBottom);
-  const holeCenter = (holeTop + holeBottom) / 2;
+  const clampedHoleTop = Math.min(holeTop, stemTop - 0.3);
+  const holeHeight = Math.max(0.2, clampedHoleTop - holeBottom);
+  const holeCenter = (clampedHoleTop + holeBottom) / 2;
   const alongX = bin.add(
     api.Manifold.cube([slotLength, slotWidth, holeHeight + 0.02], true).translate([
       x,
@@ -397,6 +398,7 @@ function makeAlpsStem(
   clearance: number,
   stemBottom: number,
   stemTop: number,
+  holeTop: number,
 ): Manifold {
   const height = Math.max(0.4, stemTop - stemBottom);
   const safeWall = Math.min(wall, Math.min(outerLength, outerWidth) / 2 - 0.35);
@@ -407,10 +409,10 @@ function makeAlpsStem(
   const outerCs = bin.add(roundedRect(api, outerLength, outerWidth, outerWidth / 2 - 0.02, 20));
   const innerCs = bin.add(roundedRect(api, innerL, innerW, innerW / 2 - 0.02, 16));
   const outer = bin.add(outerCs.extrude(height).translate([x, 0, stemBottom]));
-  const holeTop = stemTop - 0.7;
   const holeBottom = stemBottom - 0.15;
+  const clampedHoleTop = Math.min(holeTop, stemTop - 0.3);
   const inner = bin.add(
-    innerCs.extrude(Math.max(0.2, holeTop - holeBottom)).translate([x, 0, holeBottom]),
+    innerCs.extrude(Math.max(0.2, clampedHoleTop - holeBottom)).translate([x, 0, holeBottom]),
   );
   return bin.add(outer.subtract(inner));
 }
@@ -682,10 +684,15 @@ export function buildKeycap(
 
     for (const x of xs) {
       const footprint = params.stemType === "alps" ? params.stemCrossLength / 2 : radius;
-      const localTop = minSurface(dish, x, 0, footprint) - 0.42;
+      const ceiling = minSurface(dish, x, 0, footprint) - 0.15;
       const length = Math.max(0.8, params.stemLength + params.stemLengthOffset);
-      const stemBottom = localTop - length;
-      if (stemBottom < 0.25) {
+      const stemBottom = params.socketHeight + 0.15;
+      const holeTop = stemBottom + length;
+      const stemTop = Math.max(ceiling, holeTop + 0.45);
+      if (ceiling < holeTop + 0.2) {
+        warnings.push("高さが低く、ステムが天面に届いています。");
+      }
+      if (stemBottom < 0.3) {
         warnings.push("ステム先端がスカート底面に近づいています。ベッドに溶着しないか確認してください。");
       }
       const stem =
@@ -699,9 +706,20 @@ export function buildKeycap(
               params.stemCrossWidth,
               params.stemClearance,
               stemBottom,
-              localTop,
+              stemTop,
+              holeTop,
             )
-          : makeCrossStem(api, bin, x, radius, slotWidth, slotLength, stemBottom, localTop);
+          : makeCrossStem(
+              api,
+              bin,
+              x,
+              radius,
+              slotWidth,
+              slotLength,
+              stemBottom,
+              stemTop,
+              holeTop,
+            );
       solid = bin.add(solid.add(stem));
     }
 

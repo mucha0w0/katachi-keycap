@@ -426,6 +426,39 @@ describe("3mf export", () => {
   });
 });
 
+describe("switch socket", () => {
+  function socketOpening(params: KeycapParams): number {
+    const expected = params.stemCrossLength + params.stemClearance;
+    let found = -1;
+    build(params, null, (solid) => {
+      for (let z = 0.2; z <= 12; z += 0.2) {
+        const gap = gapAroundZero(solid, [-8, 0, z], [8, 0, z], 0);
+        if (gap && Math.abs(gap - expected) < 0.4) {
+          found = z;
+          break;
+        }
+      }
+    });
+    return found;
+  }
+
+  it("stays put when the shell grows", () => {
+    const mx = defaultParams();
+    const choc = applyStem(mx, "choc");
+    const mxSocket = socketOpening(mx);
+    const chocSocket = socketOpening(choc);
+    expect(mxSocket).toBeGreaterThan(2.5);
+    expect(mxSocket).toBeLessThan(4.6);
+    expect(chocSocket).toBeLessThan(mxSocket - 1);
+    expect(Math.abs(socketOpening({ ...mx, height: mx.height + 4 }) - mxSocket)).toBeLessThan(0.35);
+    expect(Math.abs(socketOpening({ ...choc, height: 12 }) - chocSocket)).toBeLessThan(0.35);
+    const custom = { ...mx, mount: "custom" as const, socketHeight: 2.4, height: 15 };
+    expect(Math.abs(socketOpening(custom) - socketOpening({ ...custom, height: 8 }))).toBeLessThan(0.35);
+    const tall = watertight({ ...mx, height: mx.height + 4 });
+    expect(tall.bbox.max[2] - tall.bbox.min[2]).toBeGreaterThan(mx.height + 3);
+  });
+});
+
 describe("share format", () => {
   it("round-trips query strings and JSON", () => {
     const params = applyUnit(
