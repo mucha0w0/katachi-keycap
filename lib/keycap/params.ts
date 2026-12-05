@@ -49,6 +49,8 @@ export interface KeycapParams {
   stemClearance: number;
   /** 0 keeps the designed stem hole. 100 adds STEM_LOOSENESS_SPAN millimetres. */
   stemLooseness: number;
+  /** 0 keeps the designed wall. 100 thins the shell to WALL_THICKNESS_MIN. */
+  wallThinness: number;
   stemLength: number;
   stemLengthOffset: number;
   mount: MountMode;
@@ -175,6 +177,9 @@ export const SHAPE_PRESETS: Record<ProfileId, ShapePreset> = {
 /** Extra opening at 100% looseness, added to both hole axes on top of stemClearance. */
 export const STEM_LOOSENESS_SPAN = 0.5;
 
+/** Thinnest shell the wall-thinness slider can reach. */
+export const WALL_THICKNESS_MIN = 0.6;
+
 export function stemLoosenessClearance(percent: number): number {
   const t = clamp(percent, 0, 100) / 100;
   return round3(t * STEM_LOOSENESS_SPAN);
@@ -182,6 +187,13 @@ export function stemLoosenessClearance(percent: number): number {
 
 export function effectiveStemClearance(params: Pick<KeycapParams, "stemClearance" | "stemLooseness">): number {
   return round3(params.stemClearance + stemLoosenessClearance(params.stemLooseness));
+}
+
+export function effectiveWallThickness(
+  params: Pick<KeycapParams, "wallThickness" | "wallThinness">,
+): number {
+  const t = clamp(params.wallThinness, 0, 100) / 100;
+  return round3(params.wallThickness + (WALL_THICKNESS_MIN - params.wallThickness) * t);
 }
 
 export const STEM_PRESETS: Record<StemType, StemPreset> = {
@@ -258,6 +270,7 @@ export function defaultParams(): KeycapParams {
     stemType: "mx",
     ...STEM_PRESETS.mx,
     stemLooseness: 0,
+    wallThinness: 0,
     homing: "none",
     shellStyle: "plain",
     stabilizers: true,
@@ -381,7 +394,8 @@ const NUMERIC_RANGES = {
   topCornerRadius: [0, 8],
   bottomCornerRadius: [0, 6],
   height: [4.5, 22],
-  wallThickness: [0.6, 3],
+  wallThickness: [WALL_THICKNESS_MIN, 3],
+  wallThinness: [0, 100],
   dishDepth: [0, 3.5],
   topSurfaceOffset: [-3, 6],
   stemCrossWidth: [0.4, 3.5],
@@ -476,6 +490,7 @@ const SHORT: Record<keyof KeycapParams, string> = {
   bottomCornerRadius: "bcr",
   height: "h",
   wallThickness: "w",
+  wallThinness: "wtn",
   dishDepth: "dd",
   topSurfaceOffset: "tso",
   stemType: "st",

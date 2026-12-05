@@ -21,6 +21,7 @@ import {
   applyStem,
   applyUnit,
   effectiveStemClearance,
+  effectiveWallThickness,
   stemLoosenessClearance,
   DISH_TYPES,
   BUILTIN_FONTS,
@@ -66,6 +67,7 @@ const STEPS: Record<NumericParam, number> = {
   bottomCornerRadius: 0.05,
   height: 0.1,
   wallThickness: 0.05,
+  wallThinness: 1,
   dishDepth: 0.05,
   topSurfaceOffset: 0.05,
   stemCrossWidth: 0.01,
@@ -479,6 +481,17 @@ export function Panel({
           </div>
         </div>
         {field("height", "高さ", "mm")}
+        {field(
+          "wallThinness",
+          "壁のうすさ",
+          "%",
+          "0% は設計どおりの壁厚です。上げると側面と天面が薄くなり、100% で 0.60mm まで薄くなります。",
+        )}
+        <p className="font-mono text-[11px] text-secondary tabular-nums">
+          {params.wallThinness === 0
+            ? "壁はそのまま"
+            : `壁 ${effectiveWallThickness(params).toFixed(2)} mm`}
+        </p>
       </Section>
 
       <Section title="ステム">
@@ -752,7 +765,12 @@ export function Panel({
                 "mm",
               )}
             </div>
-            {field("wallThickness", "壁厚", "mm")}
+            {field(
+              "wallThickness",
+              "壁厚",
+              "mm",
+              "設計上の肉厚です。形状欄の「壁のうすさ」は、この値から 0.60mm まで薄くします。",
+            )}
             <div className="grid grid-cols-2 gap-2">
               {field("stemCrossWidth", alps ? "ステム壁厚" : "十字の腕幅", "mm")}
               {field("stemCrossLength", alps ? "外形の長さ" : "十字の長さ", "mm")}

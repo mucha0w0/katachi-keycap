@@ -1,6 +1,7 @@
 import type { CrossSection, Manifold, ManifoldToplevel, Vec3 } from "manifold-3d";
 import {
   effectiveStemClearance,
+  effectiveWallThickness,
   stabilizerSpacing,
   type KeycapParams,
   type LegendFace,
@@ -598,11 +599,12 @@ export function buildKeycap(
 ): BuildResult {
   const warnings: string[] = [];
   const bin = new Bin();
+  const wall = effectiveWallThickness(params);
   try {
-    if (params.wallThickness < 0.8) {
+    if (wall < 0.8) {
       warnings.push("壁厚が 0.8mm 未満です。A1 mini の 0.4mm ノズルでは不安定になりやすいです。");
     }
-    if (params.engraveDepth > params.wallThickness * 0.85 && params.legend.trim()) {
+    if (params.engraveDepth > wall * 0.85 && params.legend.trim()) {
       warnings.push("彫り深さが壁厚に近いです。天面を貫通する可能性があります。");
     }
 
@@ -614,7 +616,7 @@ export function buildKeycap(
       2;
     const tall = dish.H + extra;
 
-    let sideInset = params.wallThickness;
+    let sideInset = wall;
     const minInner = 3;
     if (
       params.bottomWidth - 2 * sideInset < minInner ||
@@ -706,16 +708,16 @@ export function buildKeycap(
     cavity = bin.add(cavity.translate([0, 0, -1.2]));
     // Ceiling sits one wall thickness below the tilted top plane.
     const innerPlanePoint: Vec3 = [
-      dish.down[0] * params.wallThickness,
-      dish.down[1] * params.wallThickness,
-      dish.H + dish.down[2] * params.wallThickness,
+      dish.down[0] * wall,
+      dish.down[1] * wall,
+      dish.H + dish.down[2] * wall,
     ];
     const innerPlaneOffset =
       dish.down[0] * innerPlanePoint[0] +
       dish.down[1] * innerPlanePoint[1] +
       dish.down[2] * innerPlanePoint[2];
     cavity = bin.add(cavity.trimByPlane(dish.down, innerPlaneOffset));
-    if (!dish.flat) cavity = bin.add(cavity.subtract(dish.cutter(params.wallThickness)));
+    if (!dish.flat) cavity = bin.add(cavity.subtract(dish.cutter(wall)));
 
     // Filling keeps the switch-body pocket below the socket and closes the
     // void from the outer wall up to the stem hole.

@@ -11,6 +11,7 @@ import {
   applyUnit,
   defaultParams,
   effectiveStemClearance,
+  effectiveWallThickness,
   paramsFromJson,
   paramsFromQuery,
   paramsToJson,
@@ -183,6 +184,7 @@ describe("parameters change the solid", () => {
       bottomCornerRadius: 0.6,
       height: 1.5,
       wallThickness: 0.35,
+      wallThinness: 40,
       dishDepth: 0.45,
       topSurfaceOffset: 0.8,
       stemCrossWidth: 0.2,
@@ -520,6 +522,25 @@ describe("switch socket", () => {
     expect(Math.abs(socketOpening(custom) - socketOpening({ ...custom, height: 8 }))).toBeLessThan(0.35);
     const tall = watertight({ ...mx, height: mx.height + 4 });
     expect(tall.bbox.max[2] - tall.bbox.min[2]).toBeGreaterThan(mx.height + 3);
+  });
+});
+
+describe("wall thinness", () => {
+  it("thins toward 0.60mm and survives a profile change", () => {
+    const base = defaultParams();
+    expect(effectiveWallThickness(base)).toBe(base.wallThickness);
+    expect(effectiveWallThickness({ ...base, wallThinness: 50 })).toBe(0.9);
+    expect(effectiveWallThickness({ ...base, wallThinness: 100 })).toBe(0.6);
+    expect(applyProfile({ ...base, wallThinness: 40 }, "sa").wallThinness).toBe(40);
+  });
+
+  it("removes shell material", () => {
+    const base = defaultParams();
+    const thick = build(base);
+    const thin = build({ ...base, wallThinness: 100 });
+    expect(thin.volume).toBeLessThan(thick.volume - 5);
+    expect(thin.components).toBe(1);
+    expect(thin.warnings.some((warning) => warning.includes("0.8"))).toBe(true);
   });
 });
 
