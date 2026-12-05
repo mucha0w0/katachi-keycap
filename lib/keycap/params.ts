@@ -54,6 +54,8 @@ export interface KeycapParams {
   homing: HomingMark;
   shellStyle: ShellStyle;
   stabilizers: boolean;
+  /** Fill the void between the outer wall and the stem socket, above the switch body. */
+  fillInterior: boolean;
   flangeHeight: number;
   flangeOverhangX: number;
   flangeOverhangY: number;
@@ -244,6 +246,7 @@ export function defaultParams(): KeycapParams {
     homing: "none",
     shellStyle: "plain",
     stabilizers: true,
+    fillInterior: false,
     mount: "normal",
     socketHeight: 3.6,
     flangeHeight: 1.3,
@@ -431,6 +434,7 @@ export function sanitize(input: Partial<KeycapParams>): KeycapParams {
     homing: oneOf(merged.homing, HOMING_MARKS, base.homing),
     shellStyle: oneOf(merged.shellStyle, SHELL_STYLES, base.shellStyle),
     stabilizers: flag(merged.stabilizers, base.stabilizers),
+    fillInterior: flag(merged.fillInterior, base.fillInterior),
     mount: oneOf(merged.mount, MOUNT_MODES, base.mount),
     meshQuality: oneOf(merged.meshQuality, MESH_QUALITIES, base.meshQuality),
     fontId: oneOf(merged.fontId, FONT_IDS, base.fontId),
@@ -470,6 +474,7 @@ const SHORT: Record<keyof KeycapParams, string> = {
   homing: "hm",
   shellStyle: "sh",
   stabilizers: "sb",
+  fillInterior: "fi",
   flangeHeight: "fh",
   flangeOverhangX: "fox",
   flangeOverhangY: "foy",

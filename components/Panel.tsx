@@ -425,6 +425,21 @@ export function Panel({
             ))}
           </div>
         </div>
+        <div className="flex items-center gap-1.5">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+            <input
+              type="checkbox"
+              className="size-3.5 accent-accent"
+              checked={params.fillInterior}
+              onChange={(event) => onChange({ ...params, fillInterior: event.target.checked })}
+            />
+            中を埋める
+          </label>
+          <Hint
+            label="中を埋めるの補足"
+            text="ソケットより上で、外壁から差込口までのすき間を埋めます。スイッチの胴が入る下の空間と、ステムの差し込み穴は残します。"
+          />
+        </div>
         <div>
           <FieldLabel
             hint={`1U = ${PITCH_MM}mm ピッチ。Uを変えても側面のすき間は維持されます。2U以上ではスタビライザー軸を追加します。`}

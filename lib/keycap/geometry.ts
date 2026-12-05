@@ -380,8 +380,21 @@ function makeCrossStem(
   );
   const holeBottom = stemBottom - 0.15;
   const clampedHoleTop = Math.min(holeTop, stemTop - 0.3);
-  const holeHeight = Math.max(0.2, clampedHoleTop - holeBottom);
-  const holeCenter = (clampedHoleTop + holeBottom) / 2;
+  const hole = crossHole(api, bin, x, slotWidth, slotLength, holeBottom, clampedHoleTop);
+  return bin.add(outer.subtract(hole));
+}
+
+function crossHole(
+  api: ManifoldToplevel,
+  bin: Bin,
+  x: number,
+  slotWidth: number,
+  slotLength: number,
+  z0: number,
+  z1: number,
+): Manifold {
+  const holeHeight = Math.max(0.2, z1 - z0);
+  const holeCenter = (z0 + z1) / 2;
   const alongX = bin.add(
     api.Manifold.cube([slotLength, slotWidth, holeHeight + 0.02], true).translate([
       x,
@@ -396,7 +409,7 @@ function makeCrossStem(
       holeCenter,
     ]),
   );
-  return bin.add(outer.subtract(alongX).subtract(alongY));
+  return bin.add(alongX.add(alongY));
 }
 
 function makeAlpsStem(
@@ -412,20 +425,42 @@ function makeAlpsStem(
   holeTop: number,
 ): Manifold {
   const height = Math.max(0.4, stemTop - stemBottom);
+  const outerCs = bin.add(roundedRect(api, outerLength, outerWidth, outerWidth / 2 - 0.02, 20));
+  const outer = bin.add(outerCs.extrude(height).translate([x, 0, stemBottom]));
+  const holeBottom = stemBottom - 0.15;
+  const clampedHoleTop = Math.min(holeTop, stemTop - 0.3);
+  const inner = alpsHole(
+    api,
+    bin,
+    x,
+    outerLength,
+    outerWidth,
+    wall,
+    clearance,
+    holeBottom,
+    clampedHoleTop,
+  );
+  return bin.add(outer.subtract(inner));
+}
+
+function alpsHole(
+  api: ManifoldToplevel,
+  bin: Bin,
+  x: number,
+  outerLength: number,
+  outerWidth: number,
+  wall: number,
+  clearance: number,
+  z0: number,
+  z1: number,
+): Manifold {
   const safeWall = Math.min(wall, Math.min(outerLength, outerWidth) / 2 - 0.35);
   let innerL = outerLength - 2 * safeWall + clearance;
   let innerW = outerWidth - 2 * safeWall + clearance;
   innerL = Math.min(Math.max(innerL, 0.6), outerLength - 0.35);
   innerW = Math.min(Math.max(innerW, 0.4), outerWidth - 0.3);
-  const outerCs = bin.add(roundedRect(api, outerLength, outerWidth, outerWidth / 2 - 0.02, 20));
   const innerCs = bin.add(roundedRect(api, innerL, innerW, innerW / 2 - 0.02, 16));
-  const outer = bin.add(outerCs.extrude(height).translate([x, 0, stemBottom]));
-  const holeBottom = stemBottom - 0.15;
-  const clampedHoleTop = Math.min(holeTop, stemTop - 0.3);
-  const inner = bin.add(
-    innerCs.extrude(Math.max(0.2, clampedHoleTop - holeBottom)).translate([x, 0, holeBottom]),
-  );
-  return bin.add(outer.subtract(inner));
+  return bin.add(innerCs.extrude(Math.max(0.2, z1 - z0)).translate([x, 0, z0]));
 }
 
 function weldNeedles(api: ManifoldToplevel, solid: Manifold, tolerance: number): Manifold {
@@ -675,7 +710,25 @@ export function buildKeycap(
     cavity = bin.add(cavity.trimByPlane(dish.down, innerPlaneOffset));
     if (!dish.flat) cavity = bin.add(cavity.subtract(dish.cutter(params.wallThickness)));
 
-    let solid = bin.add(outer.subtract(cavity));
+    // Filling keeps the switch-body pocket below the socket and closes the
+    // void from the outer wall up to the stem hole.
+    let solid: Manifold;
+    if (params.fillInterior) {
+      const floor = Math.max(0, params.socketHeight);
+      const pocketHeight = floor + 2;
+      const pocketSlab = bin.add(
+        api.Manifold.cube([400, 400, pocketHeight], true).translate([0, 0, floor - pocketHeight / 2]),
+      );
+      const pocket = bin.add(cavity.intersect(pocketSlab));
+      solid = bin.add(outer.subtract(pocket));
+      if (floor < 0.8) {
+        warnings.push(
+          "中を埋めるとスイッチの胴はソケット高さまでしか入りません。底面からソケットを上げてください。",
+        );
+      }
+    } else {
+      solid = bin.add(outer.subtract(cavity));
+    }
 
     const spacing = params.stabilizers ? stabilizerSpacing(params.unit) : null;
     const xs = [0, ...(spacing == null ? [] : [-spacing / 2, spacing / 2])];
@@ -707,32 +760,54 @@ export function buildKeycap(
       if (stemBottom < 0.3) {
         warnings.push("ステム先端がスカート底面に近づいています。ベッドに溶着しないか確認してください。");
       }
-      const stem =
-        params.stemType === "alps"
-          ? makeAlpsStem(
-              api,
-              bin,
-              x,
-              params.stemCrossLength,
-              params.stemOuterDiameter,
-              params.stemCrossWidth,
-              params.stemClearance,
-              stemBottom,
-              stemTop,
-              holeTop,
-            )
-          : makeCrossStem(
-              api,
-              bin,
-              x,
-              radius,
-              slotWidth,
-              slotLength,
-              stemBottom,
-              stemTop,
-              holeTop,
-            );
-      solid = bin.add(solid.add(stem));
+      if (params.fillInterior) {
+        // The filled body already surrounds the socket. Open the same stem
+        // hole through the floor so the switch stem can enter from below.
+        const openBottom = Math.min(stemBottom - 0.15, params.socketHeight - 0.5);
+        const clampedHoleTop = Math.min(holeTop, stemTop - 0.3);
+        const hole =
+          params.stemType === "alps"
+            ? alpsHole(
+                api,
+                bin,
+                x,
+                params.stemCrossLength,
+                params.stemOuterDiameter,
+                params.stemCrossWidth,
+                params.stemClearance,
+                openBottom,
+                clampedHoleTop,
+              )
+            : crossHole(api, bin, x, slotWidth, slotLength, openBottom, clampedHoleTop);
+        solid = bin.add(solid.subtract(hole));
+      } else {
+        const stem =
+          params.stemType === "alps"
+            ? makeAlpsStem(
+                api,
+                bin,
+                x,
+                params.stemCrossLength,
+                params.stemOuterDiameter,
+                params.stemCrossWidth,
+                params.stemClearance,
+                stemBottom,
+                stemTop,
+                holeTop,
+              )
+            : makeCrossStem(
+                api,
+                bin,
+                x,
+                radius,
+                slotWidth,
+                slotLength,
+                stemBottom,
+                stemTop,
+                holeTop,
+              );
+        solid = bin.add(solid.add(stem));
+      }
     }
 
     let homingFoot: Manifold | null = null;

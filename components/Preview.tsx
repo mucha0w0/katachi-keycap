@@ -2,10 +2,12 @@
 
 import { Grid, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Copy, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { IndexedMesh } from "@/lib/keycap/stl";
 
 function KeycapMesh({
@@ -83,7 +85,9 @@ function SelectionFrame({ width, depth }: { width: number; depth: number }) {
 }
 
 const overlayButton =
-  "pointer-events-auto h-10 min-w-10 touch-manipulation rounded-md border border-border bg-elevated px-3 text-xs text-foreground shadow-md disabled:opacity-40";
+  "pointer-events-auto grid size-9 touch-manipulation place-items-center rounded-md border border-border bg-elevated text-foreground shadow-md hover:bg-hover disabled:opacity-40";
+
+type OverlayAnchor = "above" | "right";
 
 function placeOverlay(
   node: HTMLDivElement,
@@ -92,18 +96,31 @@ function placeOverlay(
   viewWidth: number,
   viewHeight: number,
   visible: boolean,
+  anchor: OverlayAnchor,
 ) {
-  const boxW = node.offsetWidth || 40;
-  const boxH = node.offsetHeight || 40;
-  const minY = boxH / 2 + 48;
-  const maxY = Math.max(minY, viewHeight - boxH / 2 - 52);
-  const cx = Math.min(viewWidth - boxW / 2 - 8, Math.max(boxW / 2 + 8, x));
-  const cy = Math.min(maxY, Math.max(minY, y));
-  node.style.transform = `translate(${cx}px, ${cy}px) translate(-50%, -50%)`;
+  const boxW = node.offsetWidth || 36;
+  const boxH = node.offsetHeight || 36;
+  const margin = 8;
+  const header = 48;
+  const footer = 52;
+  const gap = anchor === "above" ? 10 : 40;
+  const left = anchor === "above" ? x - boxW / 2 : x + gap;
+  const top = anchor === "above" ? y - gap - boxH : y - boxH / 2;
+  const clampedLeft = Math.min(viewWidth - boxW - margin, Math.max(margin, left));
+  const clampedTop = Math.min(viewHeight - boxH - footer, Math.max(header, top));
+  node.style.transform = `translate(${clampedLeft}px, ${clampedTop}px)`;
   node.style.visibility = visible ? "visible" : "hidden";
 }
 
-function Track({ local, node }: { local: [number, number, number]; node: HTMLDivElement }) {
+function Track({
+  local,
+  node,
+  anchor,
+}: {
+  local: [number, number, number];
+  node: HTMLDivElement;
+  anchor: OverlayAnchor;
+}) {
   const group = useRef<THREE.Group>(null);
   const { camera, size } = useThree();
   const point = useMemo(() => new THREE.Vector3(), []);
@@ -114,7 +131,7 @@ function Track({ local, node }: { local: [number, number, number]; node: HTMLDiv
     point.project(camera);
     const x = (point.x * 0.5 + 0.5) * size.width;
     const y = (-point.y * 0.5 + 0.5) * size.height;
-    placeOverlay(node, x, y, size.width, size.height, point.z <= 1);
+    placeOverlay(node, x, y, size.width, size.height, point.z <= 1, anchor);
   });
   return <group ref={group} position={local} />;
 }
@@ -221,8 +238,12 @@ function KeycapItem({
     >
       <KeycapMesh mesh={item.mesh} color={color} wire={wire} dim={crowd && !item.selected} />
       {crowd && item.selected ? <SelectionFrame width={width} depth={depth} /> : null}
-      {item.selected && controlsNode ? <Track local={[0, height + 6, 0]} node={controlsNode} /> : null}
-      {last && addNode ? <Track local={[width / 2 + 14, 4, 0]} node={addNode} /> : null}
+      {item.selected && controlsNode ? (
+        <Track local={[0, height + 2, -(depth / 2 + 3)]} node={controlsNode} anchor="above" />
+      ) : null}
+      {last && addNode ? (
+        <Track local={[width / 2 + 4, height * 0.4, 0]} node={addNode} anchor="right" />
+      ) : null}
     </group>
   );
 }
@@ -312,19 +333,34 @@ export function Preview({
     </Canvas>
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
       <div ref={setControlsNode} className="absolute left-0 top-0 flex gap-1" style={{ visibility: "hidden" }}>
-        <button type="button" className={overlayButton} onClick={onDuplicate}>
-          複製
-        </button>
+        <Tooltip>
+          <TooltipTrigger>
+            <button type="button" className={overlayButton} aria-label="複製" onClick={onDuplicate}>
+              <Copy className="size-4" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>複製</TooltipContent>
+        </Tooltip>
         {canRemove ? (
-          <button type="button" className={overlayButton} onClick={onRemove}>
-            削除
-          </button>
+          <Tooltip>
+            <TooltipTrigger>
+              <button type="button" className={overlayButton} aria-label="削除" onClick={onRemove}>
+                <Trash2 className="size-4" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>削除</TooltipContent>
+          </Tooltip>
         ) : null}
       </div>
       <div ref={setAddNode} className="absolute left-0 top-0" style={{ visibility: "hidden" }}>
-        <button type="button" className={overlayButton} onClick={onAdd}>
-          追加
-        </button>
+        <Tooltip>
+          <TooltipTrigger>
+            <button type="button" className={overlayButton} aria-label="追加" onClick={onAdd}>
+              <Plus className="size-4" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>追加</TooltipContent>
+        </Tooltip>
       </div>
     </div>
     </div>

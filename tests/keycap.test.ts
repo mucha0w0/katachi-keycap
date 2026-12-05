@@ -426,6 +426,68 @@ describe("3mf export", () => {
   });
 });
 
+describe("fill interior", () => {
+  function materialAt(solid: Manifold, x: number, y: number, z: number): number {
+    const probe = api.Manifold.cube([0.4, 0.4, 0.35], true).translate([x, y, z]);
+    const hit = solid.intersect(probe);
+    const volume = hit.volume();
+    probe.delete();
+    hit.delete();
+    return volume;
+  }
+
+  it("closes the wall-to-socket void and leaves the switch pocket and stem hole", () => {
+    const open = defaultParams();
+    const filled = { ...open, fillInterior: true };
+    const gap = { x: 0, y: 4, z: open.socketHeight + 1.4 };
+    const pocket = { x: 0, y: 4, z: open.socketHeight * 0.45 };
+    const hole = { x: 0, y: 0, z: open.socketHeight + 1.4 };
+    let openGap = 1;
+    let filledGap = 0;
+    let filledPocket = 1;
+    let filledHole = 1;
+    build(open, null, (solid) => {
+      openGap = materialAt(solid, gap.x, gap.y, gap.z);
+    });
+    const result = watertight(filled);
+    build(filled, null, (solid) => {
+      filledGap = materialAt(solid, gap.x, gap.y, gap.z);
+      filledPocket = materialAt(solid, pocket.x, pocket.y, pocket.z);
+      filledHole = materialAt(solid, hole.x, hole.y, hole.z);
+    });
+    expect(openGap).toBeLessThan(0.002);
+    expect(filledGap).toBeGreaterThan(0.04);
+    expect(filledPocket).toBeLessThan(0.002);
+    expect(filledHole).toBeLessThan(0.002);
+    expect(result.volume).toBeGreaterThan(build(open).volume + 80);
+
+    const wide = { ...applyUnit(open, 2), fillInterior: true };
+    const spacing = 23.8;
+    build(wide, null, (solid) => {
+      expect(materialAt(solid, spacing / 4, 0, open.socketHeight + 1.4)).toBeGreaterThan(0.04);
+      expect(materialAt(solid, spacing / 2, 0, open.socketHeight + 1.4)).toBeLessThan(0.002);
+      expect(materialAt(solid, spacing / 4, 0, open.socketHeight * 0.45)).toBeLessThan(0.002);
+    });
+
+    const choc = { ...applyStem(open, "choc"), fillInterior: true };
+    watertight(choc);
+    build(choc, null, (solid) => {
+      expect(materialAt(solid, 0, 3.2, choc.socketHeight + 1.2)).toBeGreaterThan(0.04);
+      expect(materialAt(solid, 0, 0, choc.socketHeight + 1.2)).toBeLessThan(0.002);
+      expect(materialAt(solid, 0, 3.2, choc.socketHeight * 0.4)).toBeLessThan(0.002);
+    });
+
+    const alps = { ...applyStem(open, "alps"), fillInterior: true };
+    watertight(alps);
+    build(alps, null, (solid) => {
+      expect(materialAt(solid, 0, 3.2, alps.socketHeight + 1.4)).toBeGreaterThan(0.04);
+      expect(materialAt(solid, 0, 0, alps.socketHeight + 1.4)).toBeLessThan(0.002);
+    });
+
+    watertight({ ...open, shellStyle: "flanged", fillInterior: true });
+  });
+});
+
 describe("switch socket", () => {
   function socketOpening(params: KeycapParams): number {
     const expected = params.stemCrossLength + params.stemClearance;
@@ -469,6 +531,9 @@ describe("share format", () => {
     const fromJson = paramsFromJson(paramsToJson(params));
     expect(fromQuery).toEqual(params);
     expect(fromJson).toEqual(params);
+    const filled = paramsFromQuery(paramsToQuery({ ...params, fillInterior: true }));
+    expect(filled?.fillInterior).toBe(true);
+    expect(paramsFromJson(paramsToJson({ ...params, fillInterior: true })).fillInterior).toBe(true);
     expect(paramsFromQuery("")).toBeNull();
   });
 });
