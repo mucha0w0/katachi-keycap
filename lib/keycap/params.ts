@@ -47,6 +47,8 @@ export interface KeycapParams {
   stemCrossLength: number;
   stemOuterDiameter: number;
   stemClearance: number;
+  /** 0 keeps the designed stem hole. 100 adds STEM_LOOSENESS_SPAN millimetres. */
+  stemLooseness: number;
   stemLength: number;
   stemLengthOffset: number;
   mount: MountMode;
@@ -170,6 +172,18 @@ export const SHAPE_PRESETS: Record<ProfileId, ShapePreset> = {
   },
 };
 
+/** Extra opening at 100% looseness, added to both hole axes on top of stemClearance. */
+export const STEM_LOOSENESS_SPAN = 0.5;
+
+export function stemLoosenessClearance(percent: number): number {
+  const t = clamp(percent, 0, 100) / 100;
+  return round3(t * STEM_LOOSENESS_SPAN);
+}
+
+export function effectiveStemClearance(params: Pick<KeycapParams, "stemClearance" | "stemLooseness">): number {
+  return round3(params.stemClearance + stemLoosenessClearance(params.stemLooseness));
+}
+
 export const STEM_PRESETS: Record<StemType, StemPreset> = {
   mx: {
     stemCrossWidth: 1.17,
@@ -243,6 +257,7 @@ export function defaultParams(): KeycapParams {
     ...SHAPE_PRESETS.cherry,
     stemType: "mx",
     ...STEM_PRESETS.mx,
+    stemLooseness: 0,
     homing: "none",
     shellStyle: "plain",
     stabilizers: true,
@@ -373,6 +388,7 @@ const NUMERIC_RANGES = {
   stemCrossLength: [1.2, 8],
   stemOuterDiameter: [1.6, 10],
   stemClearance: [0, 0.6],
+  stemLooseness: [0, 100],
   stemLength: [1, 8],
   stemLengthOffset: [-2, 4],
   socketHeight: [0, 8],
@@ -467,6 +483,7 @@ const SHORT: Record<keyof KeycapParams, string> = {
   stemCrossLength: "scl",
   stemOuterDiameter: "sod",
   stemClearance: "sc",
+  stemLooseness: "slu",
   stemLength: "sl",
   stemLengthOffset: "slo",
   mount: "mt",

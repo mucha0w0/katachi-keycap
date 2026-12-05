@@ -20,6 +20,8 @@ import {
   applyRow,
   applyStem,
   applyUnit,
+  effectiveStemClearance,
+  stemLoosenessClearance,
   DISH_TYPES,
   BUILTIN_FONTS,
   FONT_LABEL,
@@ -70,6 +72,7 @@ const STEPS: Record<NumericParam, number> = {
   stemCrossLength: 0.01,
   stemOuterDiameter: 0.05,
   stemClearance: 0.01,
+  stemLooseness: 1,
   stemLength: 0.05,
   stemLengthOffset: 0.05,
   socketHeight: 0.05,
@@ -294,8 +297,9 @@ export function Panel({
 
   const alps = params.stemType === "alps";
   const spacing = stabilizerSpacing(params.unit);
-  const slotW = (params.stemCrossWidth + params.stemClearance).toFixed(2);
-  const slotL = (params.stemCrossLength + params.stemClearance).toFixed(2);
+  const clearance = effectiveStemClearance(params);
+  const slotW = (params.stemCrossWidth + clearance).toFixed(2);
+  const slotL = (params.stemCrossLength + clearance).toFixed(2);
   const stemHint = alps
     ? `角丸の筒です。壁厚とクリアランスで内穴が決まります。${CLEARANCE_NOTE}`
     : `クリアランス込みの穴は ${slotL} × ${slotW} mm（呼び ${params.stemCrossLength.toFixed(2)} × ${params.stemCrossWidth.toFixed(2)}）。${CLEARANCE_NOTE}`;
@@ -492,6 +496,17 @@ export function Panel({
           </div>
           <Hint label="ステムの補足" text={stemHint} />
         </div>
+        {field(
+          "stemLooseness",
+          "差し込みのゆるさ",
+          "%",
+          "0% は設計どおりのぴったりです。上げると差し込み穴だけが広がり、穴が小さく出るプリンターでも入ります。100% で幅と長さがそれぞれ 0.50mm 広がります。",
+        )}
+        <p className="font-mono text-[11px] text-secondary tabular-nums">
+          {params.stemLooseness === 0
+            ? "穴はそのまま"
+            : `穴 +${stemLoosenessClearance(params.stemLooseness).toFixed(2)} mm`}
+        </p>
         {params.unit >= 2 ? (
           <div>
             <FieldLabel>スタビライザー</FieldLabel>
@@ -742,7 +757,12 @@ export function Panel({
               {field("stemCrossWidth", alps ? "ステム壁厚" : "十字の腕幅", "mm")}
               {field("stemCrossLength", alps ? "外形の長さ" : "十字の長さ", "mm")}
               {field("stemOuterDiameter", alps ? "外形の幅" : "外径", "mm")}
-              {field("stemClearance", "クリアランス", "mm")}
+              {field(
+                "stemClearance",
+                "クリアランス",
+                "mm",
+                "設計上のすき間です。ステム欄の「差し込みのゆるさ」が、この値に上乗せされます。",
+              )}
             </div>
             {field("stemLength", "ステム長さ", "mm")}
             {field("stemLengthOffset", "長さオフセット", "mm")}

@@ -10,6 +10,7 @@ import {
   applyStem,
   applyUnit,
   defaultParams,
+  effectiveStemClearance,
   paramsFromJson,
   paramsFromQuery,
   paramsToJson,
@@ -73,8 +74,9 @@ describe("default 1U Cherry MX", () => {
     let slotLength = 0;
     let slotWidth = 0;
     const result = build(params, null, (solid) => {
-      const expectedLength = params.stemCrossLength + params.stemClearance;
-      const expectedWidth = params.stemCrossWidth + params.stemClearance;
+      const clearance = effectiveStemClearance(params);
+      const expectedLength = params.stemCrossLength + clearance;
+      const expectedWidth = params.stemCrossWidth + clearance;
       const xProbe = (expectedWidth / 2 + expectedLength / 2) / 2;
       for (let z = 2; z <= 7.2; z += 0.2) {
         const lengthGap = gapAroundZero(solid, [-6, 0, z], [6, 0, z], 0);
@@ -490,7 +492,7 @@ describe("fill interior", () => {
 
 describe("switch socket", () => {
   function socketOpening(params: KeycapParams): number {
-    const expected = params.stemCrossLength + params.stemClearance;
+    const expected = params.stemCrossLength + effectiveStemClearance(params);
     let found = -1;
     build(params, null, (solid) => {
       for (let z = 0.2; z <= 12; z += 0.2) {
@@ -521,10 +523,41 @@ describe("switch socket", () => {
   });
 });
 
+describe("stem looseness", () => {
+  it("adds play on top of the designed clearance and survives a stem change", () => {
+    const base = defaultParams();
+    expect(effectiveStemClearance(base)).toBe(base.stemClearance);
+    expect(effectiveStemClearance({ ...base, stemLooseness: 100 })).toBe(base.stemClearance + 0.5);
+    expect(effectiveStemClearance({ ...base, stemLooseness: 40 })).toBe(base.stemClearance + 0.2);
+    expect(applyStem({ ...base, stemLooseness: 40 }, "choc").stemLooseness).toBe(40);
+  });
+
+  it("widens the cross hole and leaves the shell", () => {
+    const snug = defaultParams();
+    const loose = { ...snug, stemLooseness: 100 };
+    const expected = snug.stemCrossLength + snug.stemClearance + 0.5;
+    let slot = 0;
+    build(loose, null, (solid) => {
+      for (let z = 2; z <= 7.2; z += 0.2) {
+        const gap = gapAroundZero(solid, [-6, 0, z], [6, 0, z], 0);
+        if (gap && Math.abs(gap - expected) < Math.abs(slot - expected)) slot = gap;
+      }
+    });
+    expect(Math.abs(slot - expected)).toBeLessThan(0.08);
+    const snugBuild = build(snug);
+    const looseBuild = build(loose);
+    expect(looseBuild.volume).toBeLessThan(snugBuild.volume - 1);
+    expect(looseBuild.bbox.max[0] - looseBuild.bbox.min[0]).toBeCloseTo(
+      snugBuild.bbox.max[0] - snugBuild.bbox.min[0],
+      2,
+    );
+  });
+});
+
 describe("share format", () => {
   it("round-trips query strings and JSON", () => {
     const params = applyUnit(
-      { ...applyProfile(defaultParams(), "sa"), legend: "あ", homing: "dot", legendX: -1.5 },
+      { ...applyProfile(defaultParams(), "sa"), legend: "あ", homing: "dot", legendX: -1.5, stemLooseness: 35 },
       2.25,
     );
     const fromQuery = paramsFromQuery(paramsToQuery(params));

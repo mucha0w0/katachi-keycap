@@ -1,5 +1,12 @@
 import type { CrossSection, Manifold, ManifoldToplevel, Vec3 } from "manifold-3d";
-import { stabilizerSpacing, type KeycapParams, type LegendFace, type LegendStyle, type MeshQuality } from "./params";
+import {
+  effectiveStemClearance,
+  stabilizerSpacing,
+  type KeycapParams,
+  type LegendFace,
+  type LegendStyle,
+  type MeshQuality,
+} from "./params";
 import type { IndexedMesh } from "./stl";
 import { textCrossSection, type LegendFont } from "./text";
 
@@ -732,8 +739,9 @@ export function buildKeycap(
 
     const spacing = params.stabilizers ? stabilizerSpacing(params.unit) : null;
     const xs = [0, ...(spacing == null ? [] : [-spacing / 2, spacing / 2])];
-    const slotWidth = params.stemCrossWidth + params.stemClearance;
-    const slotLength = params.stemCrossLength + params.stemClearance;
+    const clearance = effectiveStemClearance(params);
+    const slotWidth = params.stemCrossWidth + clearance;
+    const slotLength = params.stemCrossLength + clearance;
     const radius = params.stemOuterDiameter / 2;
     if (params.stemType !== "alps" && params.stemOuterDiameter < slotLength + 0.35) {
       warnings.push("ステム外径が十字穴より小さいです。壁が割れ、軸が分かれることがあります。");
@@ -774,7 +782,7 @@ export function buildKeycap(
                 params.stemCrossLength,
                 params.stemOuterDiameter,
                 params.stemCrossWidth,
-                params.stemClearance,
+                clearance,
                 openBottom,
                 clampedHoleTop,
               )
@@ -790,7 +798,7 @@ export function buildKeycap(
                 params.stemCrossLength,
                 params.stemOuterDiameter,
                 params.stemCrossWidth,
-                params.stemClearance,
+                clearance,
                 stemBottom,
                 stemTop,
                 holeTop,
