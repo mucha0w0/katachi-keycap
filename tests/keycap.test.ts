@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Manifold, ManifoldToplevel, Vec3 } from "manifold-3d";
-import { buildKeycap } from "../lib/keycap/geometry";
+import { buildKeycap, filledPostRadius } from "../lib/keycap/geometry";
 import { KEYCAP_TEMPLATES, matchingTemplate, paramsMatch } from "../lib/keycap/templates";
 import {
   applyProfile,
@@ -431,8 +431,8 @@ describe("3mf export", () => {
 });
 
 describe("fill interior", () => {
-  function materialAt(solid: Manifold, x: number, y: number, z: number): number {
-    const probe = api.Manifold.cube([0.4, 0.4, 0.35], true).translate([x, y, z]);
+  function materialAt(solid: Manifold, x: number, y: number, z: number, size = 0.4): number {
+    const probe = api.Manifold.cube([size, size, 0.35], true).translate([x, y, z]);
     const hit = solid.intersect(probe);
     const volume = hit.volume();
     probe.delete();
@@ -446,13 +446,20 @@ describe("fill interior", () => {
     const gap = { x: 0, y: 4, z: open.socketHeight + 1.4 };
     const pocket = { x: 0, y: 4, z: open.socketHeight * 0.45 };
     const hole = { x: 0, y: 0, z: open.socketHeight + 1.4 };
-    // Inside the stem cylinder, outside the cross arms.
-    const bore = { x: 1.6, y: 1.6, z: open.socketHeight + 1.4 };
+    const clearance = effectiveStemClearance(open);
+    const outerR = (open.stemOuterDiameter + clearance) / 2;
+    const postR = filledPostRadius(outerR, open.stemCrossLength + clearance);
+    const zSocket = open.socketHeight + 1.4;
+    // Post wall, outside the cross arms.
+    const post = { x: 1.15, y: 1.15, z: zSocket };
+    // Annular gap between the post and the outer cylinder bore.
+    const annulus = { x: (postR + outerR) / 2, y: 0, z: zSocket };
     let openGap = 1;
     let filledGap = 0;
     let filledPocket = 1;
     let filledHole = 1;
-    let filledBore = 1;
+    let filledPost = 0;
+    let filledAnnulus = 1;
     build(open, null, (solid) => {
       openGap = materialAt(solid, gap.x, gap.y, gap.z);
     });
@@ -461,13 +468,15 @@ describe("fill interior", () => {
       filledGap = materialAt(solid, gap.x, gap.y, gap.z);
       filledPocket = materialAt(solid, pocket.x, pocket.y, pocket.z);
       filledHole = materialAt(solid, hole.x, hole.y, hole.z);
-      filledBore = materialAt(solid, bore.x, bore.y, bore.z);
+      filledPost = materialAt(solid, post.x, post.y, post.z);
+      filledAnnulus = materialAt(solid, annulus.x, annulus.y, annulus.z, 0.22);
     });
     expect(openGap).toBeLessThan(0.002);
     expect(filledGap).toBeGreaterThan(0.04);
     expect(filledPocket).toBeLessThan(0.002);
     expect(filledHole).toBeLessThan(0.002);
-    expect(filledBore).toBeLessThan(0.002);
+    expect(filledPost).toBeGreaterThan(0.04);
+    expect(filledAnnulus).toBeLessThan(0.002);
     expect(result.volume).toBeGreaterThan(build(open).volume + 80);
 
     const wide = { ...applyUnit(open, 2), fillInterior: true };

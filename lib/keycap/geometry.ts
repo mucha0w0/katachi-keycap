@@ -392,6 +392,17 @@ function makeCrossStem(
   return bin.add(outer.subtract(hole));
 }
 
+/** Radial gap between the switch-cylinder bore and the post that holds the cross. */
+const FILLED_POST_GAP = 0.4;
+const FILLED_POST_TIP_WALL = 0.3;
+const FILLED_POST_MIN_GAP = 0.2;
+
+export function filledPostRadius(outerRadius: number, slotLength: number): number {
+  const cover = slotLength / 2 + FILLED_POST_TIP_WALL;
+  const gapped = outerRadius - FILLED_POST_GAP;
+  return Math.min(Math.max(gapped, cover), outerRadius - FILLED_POST_MIN_GAP);
+}
+
 function cylinderHole(
   api: ManifoldToplevel,
   bin: Bin,
@@ -785,34 +796,32 @@ export function buildKeycap(
         warnings.push("ステム先端がスカート底面に近づいています。ベッドに溶着しないか確認してください。");
       }
       if (params.fillInterior) {
-        // The switch stem is a cylinder with the cross inside it. Keep both
-        // voids open through the socket floor; filling stops at the cylinder.
+        // Bore for the switch's outer cylinder, then a post inside it with the cross hole.
         const openBottom = Math.min(stemBottom - 0.15, params.socketHeight - 0.5);
         const clampedHoleTop = Math.min(holeTop, stemTop - 0.3);
-        const hole =
-          params.stemType === "alps"
-            ? alpsHole(
-                api,
-                bin,
-                x,
-                params.stemCrossLength,
-                params.stemOuterDiameter,
-                params.stemCrossWidth,
-                clearance,
-                openBottom,
-                clampedHoleTop,
-              )
-            : bin.add(
-                cylinderHole(
-                  api,
-                  bin,
-                  x,
-                  (params.stemOuterDiameter + clearance) / 2,
-                  openBottom,
-                  clampedHoleTop,
-                ).add(crossHole(api, bin, x, slotWidth, slotLength, openBottom, clampedHoleTop)),
-              );
-        solid = bin.add(solid.subtract(hole));
+        if (params.stemType === "alps") {
+          const hole = alpsHole(
+            api,
+            bin,
+            x,
+            params.stemCrossLength,
+            params.stemOuterDiameter,
+            params.stemCrossWidth,
+            clearance,
+            openBottom,
+            clampedHoleTop,
+          );
+          solid = bin.add(solid.subtract(hole));
+        } else {
+          const outerR = (params.stemOuterDiameter + clearance) / 2;
+          const postR = filledPostRadius(outerR, slotLength);
+          const bore = cylinderHole(api, bin, x, outerR, openBottom, clampedHoleTop);
+          solid = bin.add(solid.subtract(bore));
+          const post = cylinderHole(api, bin, x, postR, params.socketHeight, clampedHoleTop + 0.35);
+          solid = bin.add(solid.add(post));
+          const cross = crossHole(api, bin, x, slotWidth, slotLength, openBottom, clampedHoleTop);
+          solid = bin.add(solid.subtract(cross));
+        }
       } else {
         const stem =
           params.stemType === "alps"
