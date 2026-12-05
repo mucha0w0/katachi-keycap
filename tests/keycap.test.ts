@@ -446,10 +446,13 @@ describe("fill interior", () => {
     const gap = { x: 0, y: 4, z: open.socketHeight + 1.4 };
     const pocket = { x: 0, y: 4, z: open.socketHeight * 0.45 };
     const hole = { x: 0, y: 0, z: open.socketHeight + 1.4 };
+    // Inside the stem cylinder, outside the cross arms.
+    const bore = { x: 1.6, y: 1.6, z: open.socketHeight + 1.4 };
     let openGap = 1;
     let filledGap = 0;
     let filledPocket = 1;
     let filledHole = 1;
+    let filledBore = 1;
     build(open, null, (solid) => {
       openGap = materialAt(solid, gap.x, gap.y, gap.z);
     });
@@ -458,11 +461,13 @@ describe("fill interior", () => {
       filledGap = materialAt(solid, gap.x, gap.y, gap.z);
       filledPocket = materialAt(solid, pocket.x, pocket.y, pocket.z);
       filledHole = materialAt(solid, hole.x, hole.y, hole.z);
+      filledBore = materialAt(solid, bore.x, bore.y, bore.z);
     });
     expect(openGap).toBeLessThan(0.002);
     expect(filledGap).toBeGreaterThan(0.04);
     expect(filledPocket).toBeLessThan(0.002);
     expect(filledHole).toBeLessThan(0.002);
+    expect(filledBore).toBeLessThan(0.002);
     expect(result.volume).toBeGreaterThan(build(open).volume + 80);
 
     const wide = { ...applyUnit(open, 2), fillInterior: true };

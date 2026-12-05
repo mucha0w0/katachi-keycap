@@ -392,6 +392,20 @@ function makeCrossStem(
   return bin.add(outer.subtract(hole));
 }
 
+function cylinderHole(
+  api: ManifoldToplevel,
+  bin: Bin,
+  x: number,
+  radius: number,
+  z0: number,
+  z1: number,
+): Manifold {
+  const height = Math.max(0.2, z1 - z0);
+  return bin.add(
+    api.Manifold.cylinder(height, radius, radius, STEM_SEGMENTS, false).translate([x, 0, z0]),
+  );
+}
+
 function crossHole(
   api: ManifoldToplevel,
   bin: Bin,
@@ -771,8 +785,8 @@ export function buildKeycap(
         warnings.push("ステム先端がスカート底面に近づいています。ベッドに溶着しないか確認してください。");
       }
       if (params.fillInterior) {
-        // The filled body already surrounds the socket. Open the same stem
-        // hole through the floor so the switch stem can enter from below.
+        // The switch stem is a cylinder with the cross inside it. Keep both
+        // voids open through the socket floor; filling stops at the cylinder.
         const openBottom = Math.min(stemBottom - 0.15, params.socketHeight - 0.5);
         const clampedHoleTop = Math.min(holeTop, stemTop - 0.3);
         const hole =
@@ -788,7 +802,16 @@ export function buildKeycap(
                 openBottom,
                 clampedHoleTop,
               )
-            : crossHole(api, bin, x, slotWidth, slotLength, openBottom, clampedHoleTop);
+            : bin.add(
+                cylinderHole(
+                  api,
+                  bin,
+                  x,
+                  (params.stemOuterDiameter + clearance) / 2,
+                  openBottom,
+                  clampedHoleTop,
+                ).add(crossHole(api, bin, x, slotWidth, slotLength, openBottom, clampedHoleTop)),
+              );
         solid = bin.add(solid.subtract(hole));
       } else {
         const stem =
