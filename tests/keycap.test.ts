@@ -526,20 +526,25 @@ describe("switch socket", () => {
 });
 
 describe("wall thinness", () => {
-  it("thins toward 0.60mm and survives a profile change", () => {
+  it("thins toward 0.60mm, thickens toward 3.00mm, and survives a profile change", () => {
     const base = defaultParams();
     expect(effectiveWallThickness(base)).toBe(base.wallThickness);
     expect(effectiveWallThickness({ ...base, wallThinness: 50 })).toBe(0.9);
     expect(effectiveWallThickness({ ...base, wallThinness: 100 })).toBe(0.6);
-    expect(applyProfile({ ...base, wallThinness: 40 }, "sa").wallThinness).toBe(40);
+    expect(effectiveWallThickness({ ...base, wallThinness: -50 })).toBe(2.1);
+    expect(effectiveWallThickness({ ...base, wallThinness: -100 })).toBe(3);
+    expect(applyProfile({ ...base, wallThinness: -40 }, "sa").wallThinness).toBe(-40);
   });
 
-  it("removes shell material", () => {
+  it("removes shell material when thinned and adds it when thickened", () => {
     const base = defaultParams();
-    const thick = build(base);
+    const designed = build(base);
     const thin = build({ ...base, wallThinness: 100 });
-    expect(thin.volume).toBeLessThan(thick.volume - 5);
+    const thick = build({ ...base, wallThinness: -100 });
+    expect(thin.volume).toBeLessThan(designed.volume - 5);
+    expect(thick.volume).toBeGreaterThan(designed.volume + 5);
     expect(thin.components).toBe(1);
+    expect(thick.components).toBe(1);
     expect(thin.warnings.some((warning) => warning.includes("0.8"))).toBe(true);
   });
 });

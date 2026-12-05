@@ -485,7 +485,7 @@ export function Panel({
           "wallThinness",
           "壁のうすさ",
           "%",
-          "0% は設計どおりの壁厚です。上げると側面と天面が薄くなり、100% で 0.60mm まで薄くなります。",
+          "0% は設計どおりの壁厚です。右へ上げると薄くなり、100% で 0.60mm。左へ下げると厚くなり、−100% で 3.00mm です。",
         )}
         <p className="font-mono text-[11px] text-secondary tabular-nums">
           {params.wallThinness === 0
@@ -769,7 +769,7 @@ export function Panel({
               "wallThickness",
               "壁厚",
               "mm",
-              "設計上の肉厚です。形状欄の「壁のうすさ」は、この値から 0.60mm まで薄くします。",
+              "設計上の肉厚です。形状欄の「壁のうすさ」は、この値を 0.60mm から 3.00mm のあいだで変えます。",
             )}
             <div className="grid grid-cols-2 gap-2">
               {field("stemCrossWidth", alps ? "ステム壁厚" : "十字の腕幅", "mm")}

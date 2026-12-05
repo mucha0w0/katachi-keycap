@@ -49,7 +49,7 @@ export interface KeycapParams {
   stemClearance: number;
   /** 0 keeps the designed stem hole. 100 adds STEM_LOOSENESS_SPAN millimetres. */
   stemLooseness: number;
-  /** 0 keeps the designed wall. 100 thins the shell to WALL_THICKNESS_MIN. */
+  /** 0 keeps the designed wall. 100 thins to the minimum, −100 thickens to the maximum. */
   wallThinness: number;
   stemLength: number;
   stemLengthOffset: number;
@@ -177,8 +177,9 @@ export const SHAPE_PRESETS: Record<ProfileId, ShapePreset> = {
 /** Extra opening at 100% looseness, added to both hole axes on top of stemClearance. */
 export const STEM_LOOSENESS_SPAN = 0.5;
 
-/** Thinnest shell the wall-thinness slider can reach. */
+/** Thinnest and thickest shell the wall slider can reach. */
 export const WALL_THICKNESS_MIN = 0.6;
+export const WALL_THICKNESS_MAX = 3;
 
 export function stemLoosenessClearance(percent: number): number {
   const t = clamp(percent, 0, 100) / 100;
@@ -192,8 +193,9 @@ export function effectiveStemClearance(params: Pick<KeycapParams, "stemClearance
 export function effectiveWallThickness(
   params: Pick<KeycapParams, "wallThickness" | "wallThinness">,
 ): number {
-  const t = clamp(params.wallThinness, 0, 100) / 100;
-  return round3(params.wallThickness + (WALL_THICKNESS_MIN - params.wallThickness) * t);
+  const t = clamp(params.wallThinness, -100, 100) / 100;
+  const target = t >= 0 ? WALL_THICKNESS_MIN : WALL_THICKNESS_MAX;
+  return round3(params.wallThickness + (target - params.wallThickness) * Math.abs(t));
 }
 
 export const STEM_PRESETS: Record<StemType, StemPreset> = {
@@ -394,8 +396,8 @@ const NUMERIC_RANGES = {
   topCornerRadius: [0, 8],
   bottomCornerRadius: [0, 6],
   height: [4.5, 22],
-  wallThickness: [WALL_THICKNESS_MIN, 3],
-  wallThinness: [0, 100],
+  wallThickness: [WALL_THICKNESS_MIN, WALL_THICKNESS_MAX],
+  wallThinness: [-100, 100],
   dishDepth: [0, 3.5],
   topSurfaceOffset: [-3, 6],
   stemCrossWidth: [0.4, 3.5],
